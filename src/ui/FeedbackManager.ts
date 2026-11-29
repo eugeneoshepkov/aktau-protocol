@@ -12,6 +12,7 @@ class FeedbackManagerClass {
   private createToastContainer(): void {
     this.toastContainer = document.createElement('div');
     this.toastContainer.id = 'toast-container';
+    this.toastContainer.setAttribute('role', 'status');
     document.body.appendChild(this.toastContainer);
   }
 
@@ -71,11 +72,15 @@ class FeedbackManagerClass {
   public showToast(message: string, type: 'error' | 'warning' | 'info' | 'success' = 'info'): void {
     if (!this.toastContainer) return;
 
+    // A burst of build errors or rewards only needs one line of feedback at a time.
+    const current = this.toastContainer.firstElementChild;
+    if (current?.textContent === message && !current.classList.contains('hide')) return;
+
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
     toast.textContent = message;
 
-    this.toastContainer.appendChild(toast);
+    this.toastContainer.replaceChildren(toast);
 
     requestAnimationFrame(() => {
       toast.classList.add('show');

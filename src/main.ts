@@ -250,10 +250,6 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
   const tooltip = new Tooltip();
   tooltip.setPipeManager(pipeManager);
 
-  const notices = document.createElement('div');
-  notices.className = 'city-notices';
-  document.body.append(notices);
-
   inputManager.setTileHoverCallback((x, z, pointer) => {
     if (buildPanel.hasTouchPreview()) return;
     if (sights.isOpen()) {
@@ -309,9 +305,12 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
     buildingManager.highlightBuildings(buildings);
   });
   const buildPanel = new BuildPanel(buildingManager);
-  new Chronicle(notices);
+  new Chronicle();
   buildPanel.mountMobileControls();
-  const tutorial = new TutorialManager(buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress));
+  const tutorial = new TutorialManager(
+    buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),
+    !restored && !walk
+  );
   const previewTouchLot = mountTouchPlacement(buildPanel, buildingManager, gridManager, pipeManager, camera, tutorial);
   sights.mountInvitation(document.querySelector('#plan-details')!);
 

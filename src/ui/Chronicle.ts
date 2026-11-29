@@ -10,16 +10,10 @@ import { keyMatches } from '../utils/keyboard';
 
 const STORAGE_KEY = 'aktau-chronicle-discovered';
 const STORAGE_KEY_READ = 'aktau-chronicle-read';
-const NOTIFICATION_DURATION = 10000; // 10 seconds
 
 export class Chronicle {
   private discoveredFacts: Set<string> = new Set();
   private readFacts: Set<string> = new Set();
-  private notificationQueue: HistoricalFact[] = [];
-  private currentNotification: HistoricalFact | null = null;
-  private notificationTimeout: number | null = null;
-
-  private notificationEl!: HTMLDivElement;
   private modalEl!: HTMLDialogElement;
   private archiveEl!: HTMLDialogElement;
   private archiveBtn!: HTMLButtonElement;
@@ -30,16 +24,15 @@ export class Chronicle {
   private hasShownWinterFact = false;
   private hasShownReactorWarning = false;
 
-  constructor(notices: HTMLElement) {
+  constructor() {
     this.loadDiscoveredFacts();
     this.loadReadFacts();
-    this.createNotificationElement(notices);
     this.createModalElement();
     this.createArchiveElement();
     this.createArchiveButton();
     this.setupEventListeners();
 
-    if (gameState.getDay() === 1) this.triggerFact('day', 1, false);
+    if (gameState.getDay() === 1) this.triggerFact('day', 1);
   }
 
   private loadDiscoveredFacts(): void {
@@ -84,14 +77,12 @@ export class Chronicle {
 
   private updateUnreadBadge(): void {
     const count = this.getUnreadCount();
-    if (count > 0) {
-      this.unreadBadge.textContent = String(count);
-      this.unreadBadge.classList.add('visible');
-      this.archiveBtn.classList.add('has-unread');
-    } else {
-      this.unreadBadge.classList.remove('visible');
-      this.archiveBtn.classList.remove('has-unread');
-    }
+    this.unreadBadge.textContent = String(count);
+    this.unreadBadge.classList.toggle('visible', count > 0);
+    this.archiveBtn.setAttribute(
+      'aria-label',
+      count ? t('chronicle.unreadCount', { count }) : t('shortcuts.chronicle')
+    );
   }
 
   private markAsRead(factId: string): void {
@@ -100,32 +91,6 @@ export class Chronicle {
       this.saveReadFacts();
       this.updateUnreadBadge();
     }
-  }
-
-  private createNotificationElement(notices: HTMLElement): void {
-    this.notificationEl = document.createElement('div');
-    this.notificationEl.id = 'chronicle-notification';
-    this.notificationEl.innerHTML = `
-      <div class="chronicle-notif-icon">${ICONS.chronicle}</div>
-      <div class="chronicle-notif-content">
-        <div class="chronicle-notif-text"></div>
-        <button class="chronicle-notif-more">${t('chronicle.learnMore')}</button>
-      </div>
-      <button class="chronicle-notif-close">${ICONS.close}</button>
-    `;
-    notices.append(this.notificationEl);
-
-    // Event listeners
-    const moreBtn = this.notificationEl.querySelector('.chronicle-notif-more');
-    moreBtn?.addEventListener('click', () => {
-      if (this.currentNotification) {
-        this.showModal(this.currentNotification);
-        this.hideNotification();
-      }
-    });
-
-    const closeBtn = this.notificationEl.querySelector('.chronicle-notif-close');
-    closeBtn?.addEventListener('click', () => this.hideNotification());
   }
 
   private createModalElement(): void {
@@ -256,7 +221,6 @@ export class Chronicle {
   private createArchiveButton(): void {
     this.archiveBtn = document.createElement('button');
     this.archiveBtn.id = 'chronicle-btn';
-    this.archiveBtn.setAttribute('aria-label', t('shortcuts.chronicle'));
     this.archiveBtn.innerHTML = `<span class="icon-wrap">${ICONS.chronicle}</span><span class="mobile-menu-label">${t('chronicle.short')}</span>`;
     this.archiveBtn.title = t('chronicle.button');
     this.archiveBtn.addEventListener('click', () => {
@@ -267,6 +231,7 @@ export class Chronicle {
     // Add unread badge
     this.unreadBadge = document.createElement('span');
     this.unreadBadge.className = 'chronicle-unread-badge';
+    this.unreadBadge.setAttribute('aria-hidden', 'true');
     this.archiveBtn.appendChild(this.unreadBadge);
 
     document.body.appendChild(this.archiveBtn);
@@ -294,7 +259,7 @@ export class Chronicle {
 
     // A save can be restored either before the Chronicle starts or later from the HUD.
     const restoreMoveIn = () => {
-      if (gameState.getCompletedOrders() > 0) this.triggerFact('milestone', 'first_move_in', false);
+      if (gameState.getCompletedOrders() > 0) this.triggerFact('milestone', 'first_move_in');
     };
     restoreMoveIn();
     gameState.on('cityLoaded', restoreMoveIn);
@@ -353,72 +318,16 @@ export class Chronicle {
     }
   }
 
-  private triggerFact(
-    type: HistoricalFact['trigger']['type'],
-    value: string | number,
-    notify = gameState.getCompletedOrders() > 0
-  ): void {
+  private triggerFact(type: HistoricalFact['trigger']['type'], value: string | number): void {
     const fact = getFactByTrigger(type, value);
-    if (fact && !this.discoveredFacts.has(fact.id)) {
-      this.discover(fact, notify);
-    }
+    if (fact) this.discover(fact);
   }
 
-  private discover(fact: HistoricalFact, notify: boolean): void {
-    // Mark as discovered
+  private discover(fact: HistoricalFact): void {
+    if (this.discoveredFacts.has(fact.id)) return;
     this.discoveredFacts.add(fact.id);
     this.saveDiscoveredFacts();
-
-    // Update unread badge
     this.updateUnreadBadge();
-    if (!notify) return;
-
-    // Add to queue
-    this.notificationQueue.push(fact);
-
-    // If no current notification, show this one
-    if (!this.currentNotification) {
-      this.showNextNotification();
-    }
-  }
-
-  private showNextNotification(): void {
-    if (this.notificationQueue.length === 0) {
-      this.currentNotification = null;
-      return;
-    }
-
-    const fact = this.notificationQueue.shift()!;
-    this.currentNotification = fact;
-
-    // Update content - use translated text
-    const textEl = this.notificationEl.querySelector('.chronicle-notif-text');
-    if (textEl) textEl.textContent = td(`fact.${fact.id}.short`);
-
-    // Show notification
-    this.notificationEl.classList.add('visible');
-    soundManager.play('discover');
-
-    // Auto-hide after duration
-    this.notificationTimeout = window.setTimeout(() => {
-      this.hideNotification();
-    }, NOTIFICATION_DURATION);
-  }
-
-  private hideNotification(): void {
-    if (this.notificationTimeout) {
-      clearTimeout(this.notificationTimeout);
-      this.notificationTimeout = null;
-    }
-
-    this.notificationEl.classList.remove('visible');
-    this.currentNotification = null;
-
-    if (this.notificationQueue.length) {
-      setTimeout(() => {
-        if (!this.currentNotification) this.showNextNotification();
-      }, 500);
-    }
   }
 
   private showModal(fact: HistoricalFact): void {
@@ -541,14 +450,12 @@ export class Chronicle {
   public showFact(factId: string): void {
     const fact = HISTORICAL_FACTS.find((f) => f.id === factId);
     if (fact) {
-      this.discover(fact, true);
+      this.discover(fact);
     }
   }
 
   // Reset discovered facts (for testing)
   public reset(): void {
-    this.notificationQueue = [];
-    this.hideNotification();
     this.discoveredFacts.clear();
     this.saveDiscoveredFacts();
     this.readFacts.clear();

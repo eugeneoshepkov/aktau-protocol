@@ -342,6 +342,7 @@ export const en = {
   'bus.unlock': 'Connect two homes to water and heat to open the first bus route.',
   'bus.title': 'City bus',
   'bus.open': 'Open the first bus route',
+  'bus.unlocked': 'Bus route unlocked · District plan',
   'bus.running': 'Bus to {destination}',
   'bus.board': 'Where do passengers board?',
   'bus.terminus': 'Choose the terminus',
@@ -429,7 +430,7 @@ export const en = {
   // Chronicle
   // ============================================
   'chronicle.button': 'The Shevchenko Chronicle (J)',
-  'chronicle.learnMore': 'Learn more...',
+  'chronicle.unreadCount': 'The Shevchenko Chronicle · Unread: {count}',
   'chronicle.wikiLink': 'Read more on Wikipedia',
   'chronicle.paper': 'Read the Melovoye paper',
   'chronicle.slip': 'Field report · game illustration',

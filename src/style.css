@@ -943,13 +943,12 @@ body.demolish-cursor #gameCanvas {
 .toast {
   background: rgba(0, 0, 0, 0.95);
   border-radius: 8px;
-  padding: 12px 20px;
-  font-size: 14px;
+  padding: 8px 12px;
+  font: 600 13px/1.35 var(--sans);
   max-width: 400px;
   opacity: 0;
   transform: translateY(-20px);
   transition: all 0.3s ease;
-  pointer-events: auto;
   text-align: center;
 }
 
@@ -1309,115 +1308,6 @@ body.demolish-cursor #gameCanvas {
 .chronicle-unread-badge.visible {
   opacity: 1;
   transform: scale(1);
-}
-
-#chronicle-btn.has-unread {
-  animation: chronicle-pulse 2s ease-in-out infinite;
-}
-
-@keyframes chronicle-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(212, 165, 116, 0);
-  }
-  50% {
-    box-shadow: 0 0 0 6px rgba(212, 165, 116, 0.3);
-  }
-}
-
-/* Chronicle Notification */
-#chronicle-notification {
-  position: fixed;
-  bottom: 140px;
-  left: 50%;
-  transform: translateX(-50%) translateY(20px);
-  background: linear-gradient(135deg, rgba(30, 25, 20, 0.95) 0%, rgba(45, 35, 25, 0.95) 100%);
-  border: 1px solid rgba(212, 165, 116, 0.3);
-  border-left: 3px solid #d4a574;
-  border-radius: 8px;
-  padding: 12px 16px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  max-width: 500px;
-  width: 90%;
-  z-index: 1500;
-  opacity: 0;
-  visibility: hidden;
-  transition: all 0.3s ease;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-}
-
-#chronicle-notification.visible {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(0);
-}
-
-.chronicle-notif-icon {
-  width: 24px;
-  height: 24px;
-  color: #d4a574;
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.chronicle-notif-icon svg {
-  width: 100%;
-  height: 100%;
-}
-
-.chronicle-notif-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.chronicle-notif-text {
-  font-family: 'Share Tech Mono', monospace;
-  font-size: 13px;
-  color: #e2e8f0;
-  line-height: 1.5;
-  margin-bottom: 8px;
-}
-
-.chronicle-notif-more {
-  background: none;
-  border: none;
-  color: #d4a574;
-  font-family: 'Share Tech Mono', monospace;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
-  transition: color 0.2s;
-}
-
-.chronicle-notif-more:hover {
-  color: #e8c49a;
-}
-
-.chronicle-notif-close {
-  width: 24px;
-  height: 24px;
-  background: none;
-  border: none;
-  color: #64748b;
-  cursor: pointer;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: color 0.2s;
-}
-
-.chronicle-notif-close:hover {
-  color: #94a3b8;
-}
-
-.chronicle-notif-close svg {
-  width: 16px;
-  height: 16px;
 }
 
 /* Shevchenko chronicle */

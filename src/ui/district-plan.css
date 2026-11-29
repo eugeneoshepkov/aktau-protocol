@@ -352,3 +352,14 @@
 .compact-city .plan-locate { font-size: 13px; }
 .compact-city #plan-details { max-height: none; overflow: visible; padding-bottom: 10px; }
 .compact-city .field-actions button, .compact-city .plan-reserve-actions button { min-height: 44px; }
+
+.district-plan.plan-collapsed {
+  width: fit-content;
+  max-width: calc(100vw - 32px);
+  padding: 0 11px;
+}
+.district-plan.plan-collapsed .plan-summary {
+  min-height: 38px;
+  gap: 10px;
+}
+.compact-city .district-plan.plan-collapsed .plan-summary { min-height: 44px; }

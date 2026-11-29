@@ -25,11 +25,15 @@ import type { SightId } from './CitySights';
 import { t, td } from '../i18n';
 import './district-plan.css';
 
+const PLAN_IDLE_MS = 10_000;
+
 export class TutorialManager {
   private panel = document.createElement('section');
   private marker = document.createElement('button');
   private site: { type: BuildingType; x: number; z: number } | null = null;
   private readonly panelButton: HTMLButtonElement;
+  private readonly details: HTMLElement;
+  private collapseTimer: number | undefined;
   private readonly locateButton: HTMLButtonElement;
   private readonly buildPanel: BuildPanel;
   private readonly pipes: PipeManager;
@@ -43,7 +47,8 @@ export class TutorialManager {
     scene: Scene,
     pipes: PipeManager,
     buildings: BuildingManager,
-    openSight: (id: SightId, readPress?: boolean) => void
+    openSight: (id: SightId, readPress?: boolean) => void,
+    showFirstOrder: boolean
   ) {
     this.buildPanel = buildPanel;
     this.pipes = pipes;
@@ -54,15 +59,15 @@ export class TutorialManager {
         <span class="plan-kicker"><span class="plan-beacon"></span>${t('plan.label')}</span>
         <span class="plan-step"></span><span class="plan-chevron" aria-hidden="true"></span>
       </button>
-      <div class="plan-objective">
-        <strong id="plan-title" class="plan-title" aria-live="polite"></strong>
-        <button type="button" class="plan-locate" aria-describedby="plan-title" hidden>${t('plan.showLot')}</button>
-      </div>
-      <button type="button" id="passenger-route-open" aria-haspopup="dialog" aria-controls="passenger-route-dialog" hidden>
-        <span class="passenger-number" aria-hidden="true">1</span><strong></strong><span aria-hidden="true">›</span>
-      </button>
-      <p class="plan-inland-earned" hidden><span aria-hidden="true">✓</span> ${t('plan.inland.earned')}</p>
       <div id="plan-details">
+        <div class="plan-objective">
+          <strong id="plan-title" class="plan-title" aria-live="polite"></strong>
+          <button type="button" class="plan-locate" aria-describedby="plan-title" hidden>${t('plan.showLot')}</button>
+        </div>
+        <button type="button" id="passenger-route-open" aria-haspopup="dialog" aria-controls="passenger-route-dialog" hidden>
+          <span class="passenger-number" aria-hidden="true">1</span><strong></strong><span aria-hidden="true">›</span>
+        </button>
+        <p class="plan-inland-earned" hidden><span aria-hidden="true">✓</span> ${t('plan.inland.earned')}</p>
         <p class="plan-description"></p>
         <div class="plan-track" aria-hidden="true"><span></span></div>
         <div class="plan-stats"><span class="plan-count"></span><span class="plan-grant"></span></div>
@@ -78,30 +83,25 @@ export class TutorialManager {
         </div>
       </div>`;
     this.panelButton = this.panel.querySelector('button')!;
-    this.panelButton.addEventListener('click', () => {
-      const expanded = this.panelButton.getAttribute('aria-expanded') === 'true';
-      this.panelButton.setAttribute('aria-expanded', String(!expanded));
-      this.panel.querySelector<HTMLElement>('#plan-details')!.hidden = expanded;
-    });
-
-    if (compactCityScreen.matches) this.panelButton.click();
+    this.details = this.panel.querySelector('#plan-details')!;
+    this.panelButton.addEventListener('click', () => this.setExpanded(this.details.hidden));
+    for (const event of ['pointermove', 'pointerdown', 'wheel', 'focusin', 'focusout']) {
+      this.panel.addEventListener(event, () => this.scheduleCollapse(), { passive: true });
+    }
+    this.setExpanded(showFirstOrder && !compactCityScreen.matches);
 
     this.passengerPanel = new PassengerRoutePanel(
       this.panel.querySelector('#passenger-route-open')!, this.panel.querySelector('.passenger-unlock')!,
       () => {
         this.buildPanel.cancelSelection();
-        if (compactCityScreen.matches && this.panelButton.getAttribute('aria-expanded') === 'true') {
-          this.panelButton.click();
-        }
+        this.setExpanded(false);
       }
     );
 
     const focusLot = () => {
       const site = this.site;
       if (!site) return;
-      if (compactCityScreen.matches && this.panelButton.getAttribute('aria-expanded') === 'true') {
-        this.panelButton.click();
-      }
+      this.setExpanded(false);
       getCameraInstance()?.focusOn(getTileCenter(site.x, site.z));
     };
     this.locateButton = this.panel.querySelector('.plan-locate')!;
@@ -129,14 +129,7 @@ export class TutorialManager {
         this.buildPanel.cancelSelection();
         const landmark = getTileCenter(project.gridX, project.gridZ);
         const nextSite = this.site && getTileCenter(this.site.x, this.site.z);
-        // Make room to see the new landmark and its neighbouring construction lot on a phone.
-        if (
-          nextSite &&
-          compactCityScreen.matches &&
-          this.panelButton.getAttribute('aria-expanded') === 'true'
-        ) {
-          this.panelButton.click();
-        }
+        this.setExpanded(false);
         getCameraInstance()?.focusOn(nextSite ? Vector3.Lerp(landmark, nextSite, 0.65) : landmark);
         feedbackManager.showToast(
           t('civic.opened', { project: td('civic.' + kind + '.name') }),
@@ -225,7 +218,9 @@ export class TutorialManager {
     gameState.on('orderComplete', (data) => {
       const order = data as DistrictOrder;
       this.siteDirty = true;
-      if (order.id !== 'homes') {
+      if (order.id === 'homes') {
+        feedbackManager.showToast(t('bus.unlocked'), 'success');
+      } else {
         const reward = this.rewardLabel(order);
         const title = td(`plan.${order.id}.title`);
         feedbackManager.showToast(reward ? title + '  ·  ' + reward : title + ' ✓', 'success');
@@ -233,6 +228,29 @@ export class TutorialManager {
       }
     });
     this.update();
+  }
+
+  private setExpanded(open: boolean): void {
+    if (!open && this.details.contains(document.activeElement)) {
+      this.panelButton.focus({ preventScroll: true });
+    }
+    this.panelButton.setAttribute('aria-expanded', String(open));
+    this.panel.classList.toggle('plan-collapsed', !open);
+    this.details.hidden = !open;
+    this.scheduleCollapse();
+  }
+
+  private scheduleCollapse(): void {
+    window.clearTimeout(this.collapseTimer);
+    if (this.details.hidden) return;
+    this.collapseTimer = window.setTimeout(() => {
+      if (this.panel.querySelector(':focus-visible')) return;
+      if (document.querySelector('dialog[open]')) {
+        this.scheduleCollapse();
+        return;
+      }
+      this.setExpanded(false);
+    }, PLAN_IDLE_MS);
   }
 
   public getSuggestedLot(type: BuildingType) {
@@ -272,6 +290,7 @@ export class TutorialManager {
     const title = this.panel.querySelector('.plan-title')!;
     const text = field?.title ?? td(`plan.${key}.title`);
     if (title.textContent !== text) title.textContent = text;
+    this.panelButton.title = text;
     this.panel.querySelector('.plan-description')!.textContent = field?.description ?? td(`plan.${key}.desc`);
     this.panel.querySelector<HTMLElement>('.plan-track')!.hidden = !order;
     this.panel.querySelector<HTMLElement>('.plan-stats')!.hidden = !order;
@@ -304,11 +323,12 @@ export class TutorialManager {
         td('civic.' + project.kind + '.benefit', { percent: CIVIC_SAVINGS * 100 });
 
     const reserves = this.panel.querySelector<HTMLElement>('.plan-reserves')!;
-    reserves.hidden = completed < 4;
-    if (!reserves.hidden) {
+    let showReserves = false;
+    if (completed >= 4) {
       const resources = gameState.getResources();
       const nextDay = gameState.getNextDispatchDay();
       const ready = nextDay <= gameState.getDay();
+      showReserves = !ready || !reserves.querySelector<HTMLElement>('.water-history')!.hidden;
       reserves.querySelector('.plan-reserve-status')!.textContent = ready
         ? t('plan.dispatch', { cost: RESERVE_POWER_COST })
         : t('plan.nextDispatch', { day: nextDay });
@@ -320,10 +340,13 @@ export class TutorialManager {
         );
         button.textContent =
           t(resource === 'heat' ? 'hud.heat' : 'hud.water') + ' +' + Math.floor(amount);
+        button.hidden = Math.floor(amount) === 0;
+        showReserves ||= !button.hidden;
         button.disabled = !gameState.canDispatchSupply(resource);
         button.title = t('plan.dispatchHelp', { days: gameState.getReserveCrewDays() });
       }
     }
+    reserves.hidden = !showReserves;
 
     const target =
       order && order.measure !== 'day' && order.measure !== 'population' ? order.measure : null;

@@ -439,29 +439,6 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
 #chronicle-btn {
   bottom: 96px;
 }
-.city-notices {
-  position: fixed;
-  right: 14px;
-  bottom: 144px;
-  z-index: 1500;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 7px;
-  pointer-events: none;
-}
-.city-notices #chronicle-notification {
-  position: static;
-  transform: none;
-  pointer-events: auto;
-}
-#chronicle-notification:not(.visible) {
-  display: none;
-}
-#chronicle-notification {
-  width: min(245px, calc(100vw - 20px));
-  padding: 10px;
-}
 #toast-container {
   top: 72px;
 }
@@ -591,20 +568,7 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
   padding: 1px 9px 8px;
   color: #dce2dc;
 }
-@media (min-width: 600px) and (max-height: 520px) {
-  .city-notices {
-    flex-direction: row;
-    align-items: flex-end;
-  }
-  .chronicle-notif-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-  }
-}
 @media (min-width: 701px) and (max-height: 520px) {
-  .city-notices { right: 60px; bottom: 104px; }
   #hud #hud-events { top: 58px; left: 228px; right: auto; }
 }
 .network-toggle::-webkit-details-marker { display: none; }
@@ -836,14 +800,6 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
   }
   #build-panel:is(.building-selected, .demolish-mode) .placement-cancel { display: block; }
   &:has(#build-panel:is(.building-selected, .demolish-mode)) .map-tools { display: none; }
-  .city-notices {
-    bottom: var(--dock-top);
-    right: var(--side-right);
-    left: auto;
-    z-index: 14;
-    max-width: calc(100% - var(--side-left) - var(--side-right));
-  }
-  &:has(#build-panel.palette-open) .city-notices { visibility: hidden; }
   #toast-container { top: auto; bottom: var(--dock-top); max-width: 82vw; }
   .shortcuts-sections { flex-wrap: wrap; }
   :is(.build-launcher, .build-button, .placement-cancel, .hud-button, #chronicle-btn, #reset-view-btn, #shortcuts-btn):focus-visible {
@@ -880,7 +836,7 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
   .compact-city .build-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
-.previewing-lot :is(.plan-site, .district-plan, .city-notices) { visibility: hidden; }
+.previewing-lot :is(.plan-site, .district-plan) { visibility: hidden; }
 .previewing-lot #build-panel.touch-placement {
   display: grid;
   grid-template-columns: 1fr auto auto;
