@@ -33,7 +33,8 @@ test('the first inland home earns a lasting district record when both services r
     const home = city.placeBuilding('microrayon', 35, 23)!;
     expect(pipes.isFullyOperational(home)).toBe(false);
     expect(city.hasConnectedInlandHome()).toBe(false);
-    const main = city.placeBuilding('water_tank', 35, 19)!;
+    const main = city.placeBuilding('water_tank', 34, 19)!;
+    expect(main).not.toBeNull();
     expect(pipes.isFullyOperational(home)).toBe(true);
     expect(city.hasConnectedInlandHome()).toBe(true);
 

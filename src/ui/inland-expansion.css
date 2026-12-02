@@ -50,19 +50,3 @@
 .compact-city .inland-expansion button {
   min-height: 44px;
 }
-
-#build-street[hidden] {
-  display: none;
-}
-
-.road-icon {
-  width: 42px;
-  height: 24px;
-  border: 2px solid #d5c6a9;
-  border-radius: 2px;
-  background:
-    repeating-linear-gradient(90deg, #f8deaa 0 7px, transparent 7px 12px) center / 100% 2px
-      no-repeat,
-    #586260;
-  transform: skewX(-18deg);
-}

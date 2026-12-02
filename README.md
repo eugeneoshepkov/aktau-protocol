@@ -28,7 +28,7 @@ The **BN-350 fast breeder reactor** wasn't just generating power. It was *desali
 
 ## Gameplay
 
-You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. **Show lot** in the district plan brings the suggested site back into view. Watch the stairwell light up as a family carries its suitcases inside. Look for their postcard in the Chronicle.
+You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. The city extends a street to each new building on land when a route is clear. Street access is included in construction. **Show lot** in the district plan brings the suggested site back into view. Watch the stairwell light up as a family carries its suitcases inside. Look for their postcard in the Chronicle.
 
 Two supplied homes also unlock the **first bus route** in the district plan. Choose a stop by the flats or the ice-cream kiosk, then preview each destination on the map. A bus to the Abay Palace of Culture adds one morale point per day. Service to MAEK brings an emergency shift home in seven days instead of ten. Dispatch the bus to watch passengers board at your stop and set off along the route you chose. Once a crew takes the MAEK bus, it keeps that destination until the crew returns. Open the route in the plan to visit the terminus or change the service.
 
@@ -46,7 +46,7 @@ The ice-cream and film scenes draw on [childhood memories published by Lada.kz](
 
 Earn the district charter by expanding both supply lines, housing 180 residents, and reaching spring on day 121. Once four blocks are connected, emergency shifts let you spend surplus power on water or heat. You can also open **City status → Winter retrofit** to weatherproof individual blocks. The housing crew fits new seals for 42 power per block, permanently cutting the block's heat demand by 35%. Look for the ochre panels and wider entrance on the map.
 
-Four connected blocks also open the **Inland extension** in the district plan. Lay road tiles for 6 power each, starting at the lower boulevard. Once a street reaches three tiles inland, housing alongside it costs 25% less. **Plan a roadside home** finds a supplied lot or suggests a utility main. Supply the first home with water and heat to welcome up to 25 residents and receive a works grant of up to 30 power. Extend or branch the street to open more lots.
+Four connected blocks also open the **Inland extension** in the district plan. Choose **Plan an inland home** to find a lot within reach of water and heat, or a utility main that can bring them closer. Inland homes with street access cost 25% less, including homes reached by a street built with the housing block. Supply the first such home to welcome up to 25 residents and receive a works grant of up to 30 power.
 
 After the charter, choose a waterfront reed garden to save household water or district heating works to cut heat demand. Connect a fifth housing block and settle 250 residents to complete the waterfront. You can keep building in free play or host the Melovoye research team when spring arrives.
 

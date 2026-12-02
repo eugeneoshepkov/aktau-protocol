@@ -99,10 +99,7 @@ export class TutorialManager {
     }
     this.setExpanded(showFirstOrder && !compactCityScreen.matches);
     const expansion = this.panel.querySelector<HTMLElement>('.inland-expansion')!;
-    inlandExpansion.mountPlan(expansion, () => {
-      this.setExpanded(true);
-      expansion.querySelector('button')?.focus();
-    });
+    inlandExpansion.mountPlan(expansion);
 
     this.passengerPanel = new PassengerRoutePanel(
       this.panel.querySelector('#passenger-route-open')!, this.panel.querySelector('.passenger-unlock')!,
@@ -287,9 +284,9 @@ export class TutorialManager {
     this.passengerPanel.update();
     this.harborPanel.update();
     const inland = gameState.hasConnectedInlandHome();
-    const roadsOpen = gameState.canBuildStreets();
-    this.panel.querySelector<HTMLElement>('.plan-inland-goal')!.hidden = completed < 1 || inland || roadsOpen;
-    this.panel.querySelector<HTMLElement>('.plan-inland-earned')!.hidden = !inland || roadsOpen;
+    const expansionUnlocked = gameState.isInlandExpansionUnlocked();
+    this.panel.querySelector<HTMLElement>('.plan-inland-goal')!.hidden = completed < 1 || inland || expansionUnlocked;
+    this.panel.querySelector<HTMLElement>('.plan-inland-earned')!.hidden = !inland || expansionUnlocked;
     const project = gameState.getCivicProject();
     const established = gameState.isDistrictEstablished();
     const chartered = completed === DISTRICT_ORDERS.length;

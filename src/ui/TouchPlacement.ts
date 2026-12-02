@@ -94,7 +94,7 @@ export function mountTouchPlacement(
         pipes.hideConnectionPreview();
       }
       if (check?.reason) preview.status = feedbackManager.getFriendlyErrorMessage(check.reason, type);
-      else if (type === 'microrayon' && gameState.hasInlandFrontage(lot.x, lot.z)) {
+      else if (type === 'microrayon' && gameState.canDevelopInlandHome(lot.x, lot.z)) {
         preview.status = t('street.homeDiscount', { percent: STREET_HOME_DISCOUNT * 100 });
       }
     }

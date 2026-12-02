@@ -1,7 +1,7 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { STREET_WIDTH } from '../models/InlandStreets';
-import { BOULEVARD_ROW } from '../simulation/StreetNetwork';
+import { BOULEVARD_ASPHALT_WIDTH, CITY_BOULEVARDS } from '../simulation/Boulevards';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
@@ -341,7 +341,7 @@ class DecorManagerClass {
       const dimension = (along: number, across: number): [number, number] =>
         horizontal ? [along, across] : [across, along];
       streets.box(x, z, 0.145, ...dimension(length + 0.14, 0.55), 0.028, '#c4b89e');
-      streets.box(x, z, 0.169, ...dimension(length, 0.36), 0.014, '#87877d');
+      streets.box(x, z, 0.169, ...dimension(length, BOULEVARD_ASPHALT_WIDTH), 0.014, '#87877d');
       for (let d = -length / 2 + 0.4; d < length / 2 - 0.2; d += 0.95) {
         streets.box(
           x + (horizontal ? d : 0),
@@ -353,12 +353,7 @@ class DecorManagerClass {
         );
       }
     };
-    boulevard(44.75, 14, 25.5, true);
-    boulevard(43, BOULEVARD_ROW, 29, true);
-    boulevard(32.9, 14.58, 7.55, false);
-    boulevard(42, 12.3, 11.55, false);
-    boulevard(57.35, 17.26, 11.57, false);
-    boulevard(54.18, 23.03, 6.34, true);
+    for (const { x, z, length, horizontal } of CITY_BOULEVARDS) boulevard(x, z, length, horizontal);
     streets.box(52.71, 21.52, 0.15, 4.62, 2.94, 0.018, '#b8b4a3');
     // Paved walks and clipped planting beds wrapped around the palace steps in Shevchenko.
     streets.box(57.89, 15.45, 0.15, 0.54, 3.8, 0.021, '#ccbda2');

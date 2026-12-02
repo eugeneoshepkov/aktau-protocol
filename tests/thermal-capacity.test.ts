@@ -11,14 +11,14 @@ test('four and eight homes unlock the next thermal plants at the usual construct
     expect(city.placeBuilding(type, x, z)).not.toBeNull();
   };
 
-  place('thermal_plant', 24, 22);
+  place('thermal_plant', 34, 14);
   for (let homes = 1; homes <= 8; homes++) {
-    place('microrayon', 22 + 2 * homes, 18);
+    place('microrayon', 28 + 2 * homes, 18);
     if (homes === 4 || homes === 8) {
       const power = homes === 4 ? 46 : 52;
       const before = city.getResources().electricity;
       expect(city.getEffectiveCost('thermal_plant')).toEqual({ electricity: power });
-      place('thermal_plant', 24 + homes, 22);
+      place('thermal_plant', 34 + homes, 14);
       expect(city.getResources().electricity).toBe(before - power);
     }
     expect(city.getEffectiveCost('thermal_plant')).toBeNull();

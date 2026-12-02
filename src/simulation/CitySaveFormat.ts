@@ -135,8 +135,7 @@ export function isCitySave(value: unknown): value is CitySave {
     if (buildings.some((b) => overlapsSite(b, gridX, gridZ))) return false;
     lots.add(streetKey(gridX, gridZ));
   }
-  if (value.streets !== undefined && (!isStreetLayout(value.streets, lots) ||
-    (value.streets.length > 0 && (completedOrders ?? 0) < STREET_UNLOCK_ORDERS))) return false;
+  if (value.streets !== undefined && !isStreetLayout(value.streets, lots)) return false;
   if (value.inlandQuarterOpened !== undefined &&
     (typeof value.inlandQuarterOpened !== 'boolean' ||
       (value.inlandQuarterOpened && (completedOrders ?? 0) < STREET_UNLOCK_ORDERS))) return false;

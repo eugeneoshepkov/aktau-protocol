@@ -21,7 +21,7 @@ import type {
   TileType
 } from '../types';
 import {
-  DISTRICT_ORDERS,
+  STARTER_DISTRICT, DISTRICT_ORDERS,
   CIVIC_PROJECTS,
   CIVIC_POWER_COST,
   CIVIC_MATERIAL_COST,
@@ -53,8 +53,7 @@ import {
 import { RETROFIT_HEAT_SAVINGS, RETROFIT_POWER_COST, RETROFIT_UNLOCK_ORDERS } from './HousingRetrofit';
 import {
   BOULEVARD_ROW, INLAND_NEW_RESIDENTS, INLAND_WORKS_GRANT, STREET_HOME_DISCOUNT,
-  STREET_POWER_COST, STREET_TARGET, STREET_UNLOCK_ORDERS, StreetNetwork,
-  isStreetGround
+  STREET_TARGET, STREET_UNLOCK_ORDERS, StreetNetwork, streetKey
 } from './StreetNetwork';
 import type { GridPosition } from '../grid/GridCoords';
 import { getCoastlineZ, getTileTypeAt } from '../grid/TileTypes';
@@ -63,6 +62,13 @@ import { isProducer } from '../config/ResourceFlow';
 
 // Maximum tiles from coastline where pumps can be placed
 const MAX_PUMP_DISTANCE_FROM_COAST = 2;
+
+// Keep the sites offered by the district plan available as the street network grows.
+const plannedBuildingLots = new Set([
+  ...STARTER_DISTRICT.map(({ x, z }) => streetKey(x, z)),
+  ...[...DISTRICT_ORDERS, WATERFRONT_EXPANSION.homes, FIELD_HOUSING]
+    .flatMap(order => (order.sites ?? []).map(([x, z]) => streetKey(x, z)))
+]);
 
 // ============================================
 // Event System Types
@@ -482,7 +488,7 @@ export class GameState {
     return this.inlandHomeConnected;
   }
 
-  public canBuildStreets(): boolean {
+  public isInlandExpansionUnlocked(): boolean {
     return !this.gameOver && this.completedOrders >= STREET_UNLOCK_ORDERS;
   }
 
@@ -507,41 +513,40 @@ export class GameState {
       z >= BOULEVARD_ROW + STREET_TARGET - 1 && this.streets.borders(x, z);
   }
 
-  public checkStreetSite(x: number, z: number): 'ready' | 'locked' | 'ground' | 'occupied' | 'link' | 'power' {
-    if (!this.canBuildStreets()) return 'locked';
-    if (!isStreetGround(x, z)) return 'ground';
-    if (this.hasStreet(x, z) || this.getBuildingAt(x, z) || this.fixedStreetChecker?.(x, z) ||
-      (this.civicProject?.gridX === x && this.civicProject.gridZ === z)) return 'occupied';
-    if (!this.streets.canReach(x, z)) return 'link';
-    return this.resources.electricity >= STREET_POWER_COST ? 'ready' : 'power';
+  private planAccessStreet(type: BuildingType | CivicProjectKind, x: number, z: number): GridPosition[] | null {
+    if (type === 'pump') return null;
+    const isBlocked = (roadX: number, roadZ: number) =>
+      plannedBuildingLots.has(streetKey(roadX, roadZ)) ||
+      Boolean(this.getBuildingAt(roadX, roadZ)) ||
+      (this.civicProject?.gridX === roadX && this.civicProject.gridZ === roadZ) ||
+      Boolean(this.fixedStreetChecker?.(roadX, roadZ));
+    return this.streets.planAccess(x, z, isBlocked, type === 'microrayon');
   }
 
-  public paveStreet(x: number, z: number): boolean {
-    if (this.checkStreetSite(x, z) !== 'ready') return false;
-    this.resources.electricity -= STREET_POWER_COST;
-    this.streets.add(x, z);
-    this.recordAction('streetPaved', 'road', { gridX: x, gridZ: z });
+  private extendStreetTo(type: BuildingType | CivicProjectKind, x: number, z: number): void {
+    const access = this.planAccessStreet(type, x, z);
+    if (!access?.length) return;
+    for (const tile of access) this.streets.add(tile.x, tile.z);
     this.emit('streetsChange');
-    this.checkInlandQuarter();
-    this.advanceOrders();
-    this.emit('resourceChange', this.resources);
-    return true;
+  }
+
+  public canDevelopInlandHome(x: number, z: number): boolean {
+    if (!this.isInlandExpansionUnlocked() || z < BOULEVARD_ROW + STREET_TARGET - 1) return false;
+    if (this.hasInlandFrontage(x, z)) return true;
+    const access = this.planAccessStreet('microrayon', x, z);
+    return !!access?.length && (this.getStreetDepth() >= STREET_TARGET ||
+      access.some(tile => tile.z >= BOULEVARD_ROW + STREET_TARGET - 1));
   }
 
   public removeStreet(x: number, z: number): boolean {
-    if (!this.canBuildStreets() || !this.streets.remove(x, z)) return false;
-    this.resources.electricity = Math.min(
-      RESOURCE_CAPS.electricity!,
-      this.resources.electricity + Math.floor(STREET_POWER_COST / 2)
-    );
+    if (this.gameOver || !this.streets.remove(x, z)) return false;
     this.recordAction('streetRemoved', 'road', { gridX: x, gridZ: z });
     this.emit('streetsChange');
-    this.emit('resourceChange', this.resources);
     return true;
   }
 
   private checkInlandQuarter(): void {
-    if (this.inlandQuarterOpened || this.getStreetDepth() < STREET_TARGET) return;
+    if (this.inlandQuarterOpened || !this.isInlandExpansionUnlocked() || this.getStreetDepth() < STREET_TARGET) return;
     const check = this.connectionChecker;
     if (!check) return;
     let servedHomes = 0;
@@ -649,8 +654,10 @@ export class GameState {
     this.resources.electricity -= CIVIC_POWER_COST;
     this.resources[project.resource] -= CIVIC_MATERIAL_COST;
     this.civicProject = site;
+    this.extendStreetTo(kind, site.gridX, site.gridZ);
     this.recordAction('civicProject', kind, { gridX: site.gridX, gridZ: site.gridZ });
     this.emit('civicProjectChange', site);
+    this.checkInlandQuarter();
     this.checkDistrictGoal();
     this.emit('resourceChange', this.resources);
     return true;
@@ -805,7 +812,7 @@ export class GameState {
 
     // Apply scaling: each building costs 15% more than the previous
     const baseCost = BUILDING_COSTS[type];
-    const discount = type === 'microrayon' && lot && this.hasInlandFrontage(lot.x, lot.z)
+    const discount = type === 'microrayon' && lot && this.canDevelopInlandHome(lot.x, lot.z)
       ? STREET_HOME_DISCOUNT : 0;
     const scalingMultiplier = 1 + count * COST_SCALING_FACTOR;
 
@@ -874,7 +881,7 @@ export class GameState {
     }
 
     // Check if max limit reached
-    const cost = this.getEffectiveCost(type, { x: gridX, z: gridZ });
+    const cost = this.getEffectiveCost(type, requireResources ? { x: gridX, z: gridZ } : undefined);
     if (cost === null) {
       return { canPlace: false, reason: 'Maximum limit reached' };
     }
@@ -928,6 +935,7 @@ export class GameState {
     };
 
     this.buildings.push(building);
+    this.extendStreetTo(type, gridX, gridZ);
     this.emit('buildingPlaced', building);
     this.settleSuppliedHomes();
     this.checkInlandHome();

@@ -127,9 +127,8 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
 
   const pipeManager = new PipeManager(scene);
   const buildingManager = new BuildingManager(scene, gridManager, pipeManager);
-  let inlandExpansion: InlandExpansion | undefined;
   const isPlacing = () =>
-    (buildingManager.getSelectedBuildingType() !== null || inlandExpansion?.isActive() === true) &&
+    buildingManager.getSelectedBuildingType() !== null &&
     !tickSystem.hasOpenModal() &&
     !gameState.isGameOver();
 
@@ -239,10 +238,6 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
 
   inputManager.setTileClickCallback((x, z, pointer) => {
     if (sights.isOpen() || tickSystem.hasOpenModal() || gameState.isGameOver()) return;
-    if (inlandExpansion?.isActive()) {
-      inlandExpansion.selectLot(x, z);
-      return;
-    }
     // Handle demolish mode first
     if (buildingManager.isDemolishMode()) {
       if (gameState.hasStreet(x, z)) {
@@ -339,7 +334,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
       musicManager.play();
     }
   });
-  inlandExpansion = new InlandExpansion(buildPanel, gridManager, pipeManager, camera);
+  const inlandExpansion = new InlandExpansion(buildPanel, pipeManager);
   new Chronicle();
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
