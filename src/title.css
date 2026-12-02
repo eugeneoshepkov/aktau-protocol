@@ -210,6 +210,7 @@
   width: 20px;
   height: 20px;
 }
+.title-actions button[hidden] { display: none; }
 .title-actions .start-city {
   padding-inline: 25px 29px;
   color: #142629;
@@ -380,16 +381,18 @@
   .title-fact-controls { flex-direction: column; }
   .title-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 18px;
     gap: 8px;
   }
-  .title-actions button {
+  .title-actions button,
+  .title-actions .start-city {
+    min-width: 0;
+    gap: 7px;
     min-height: 48px;
     padding: 8px 10px;
   }
-  .title-actions .walk-city,
-  .title-actions .start-city:not(:has(+ .new-city)) {
+  .title-actions:has(.choose-save[hidden]) button {
     grid-column: 1 / -1;
   }
   .title-coordinate {

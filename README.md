@@ -28,9 +28,9 @@ The **BN-350 fast breeder reactor** wasn't just generating power. It was *desali
 
 ## Gameplay
 
-You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. **Show lot** in the district plan brings the suggested site back into view. When the new residents move in, their first postcard appears in the Chronicle.
+You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. **Show lot** in the district plan brings the suggested site back into view. Watch the stairwell light up as a family carries its suitcases inside. Look for their postcard in the Chronicle.
 
-Two supplied homes also unlock the **first bus route** in the district plan. Choose a stop by the flats or the ice-cream kiosk. A bus to the Abay Palace of Culture adds one morale point per day. Service to MAEK brings an emergency shift home in seven days instead of ten. Once a crew takes the MAEK bus, it keeps that destination until the crew returns. Open the route in the plan to visit the terminus or change the service.
+Two supplied homes also unlock the **first bus route** in the district plan. Choose a stop by the flats or the ice-cream kiosk, then preview each destination on the map. A bus to the Abay Palace of Culture adds one morale point per day. Service to MAEK brings an emergency shift home in seven days instead of ten. Dispatch the bus to watch passengers board at your stop and set off along the route you chose. Once a crew takes the MAEK bus, it keeps that destination until the crew returns. Open the route in the plan to visit the terminus or change the service.
 
 Commission the second desalination line to open the **Harbor ledger** in the district plan. Each season, Aigul can take drinking water across the bay in exchange for charged batteries or use some of the city's power to bring home drinking water in spring and summer or boiler fuel in autumn and winter. Pay when you book and check the return date before counting on the cargo. The tug takes four game days, and the pier unloads only what fits in reserve.
 
@@ -68,7 +68,8 @@ Build a **Utility main** within five tiles of the starter reservoir, then place 
 |-----------|-------------|
 | Reactor strain reaches 100% | ☢️ **Meltdown** — Game Over |
 | Homes run short of fresh water | The clock pauses so you can build. After you resume, restore supply within seven game days to avoid drought. |
-| Occupied homes lose heating in winter | The clock pauses for repairs. Restore the heating within five more winter days to avoid a freeze. |
+| Winter heating falls behind | A warning appears on the map when the reserve would run short before spring at today's rate. Fast play returns to 1×. With two or fewer full days of heat left, or when occupied homes lose their heating connection, the clock pauses so you can act. |
+| A winter heat delivery is missed | The five-day repair countdown begins. While paused, advance one day at a time to see whether repairs restored the supply. |
 | Citizens unhappy | 👥 **Exodus** — Population flees |
 
 ### The Production Chain
@@ -170,7 +171,8 @@ bun run dev    # http://localhost:5173
 - Camels and horses graze beyond the last boulevard, snakes wind through the summer scrub, and a Caspian seal occasionally surfaces east of the breakwater
 - Six district orders, emergency supplies and a choice of two permanent civic projects
 - Historical facts about the real Aktau (20 discoverable entries)
-- Save from the city controls menu and resume from the title screen
+- The game saves a new city on day 1 and every five game days after that. This browser keeps up to three autosaves and a separate **Save Game** slot. **Continue** resumes the latest save for your current city.
+- Choose a saved day from the title screen, the city controls, or the game-over screen. Each entry shows its day and any water or heating emergency. Restoring an earlier day replaces later autosaves and opens the city paused.
 - To investigate a stuck city, open **••• → Download city report**. The local JSON file includes the current layout, pipe routes, resource balances and the last 160 actions and events, including rejected builds. The field guide on the title screen also links to the last archived city report. Older saves start their history when loaded.
 - Time controls (pause, 1×, 2×, 4×)
 - **Russian & English languages** (auto-detected from browser)

@@ -864,7 +864,8 @@ body.demolish-cursor #gameCanvas {
   letter-spacing: .08em;
   text-transform: uppercase;
 }
-#restart-btn {
+.ending-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.ending-actions button {
   display: inline-flex;
   gap: 24px;
   align-items: center;
@@ -879,8 +880,10 @@ body.demolish-cursor #gameCanvas {
   font: 650 16px/1.35 var(--sans);
   cursor: pointer;
 }
-#restart-btn span { font-size: 22px; font-weight: 400; }
-#restart-btn:hover { background: #133b3e; }
+.ending-actions button span { font-size: 22px; font-weight: 400; }
+.ending-actions button:hover { background: #133b3e; }
+#ending-restore + #restart-btn { background: transparent; color: var(--ending-ink); border: 1px solid #a8ad98; }
+#ending-restore + #restart-btn:hover { background: #e8e4d7; }
 #ending-export-report {
   display: block;
   min-height: 40px;
@@ -892,7 +895,7 @@ body.demolish-cursor #gameCanvas {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-#restart-btn:focus-visible { outline: 2px solid var(--ending-rust); outline-offset: 3px; }
+.ending-actions button:focus-visible { outline: 2px solid var(--ending-rust); outline-offset: 3px; }
 
 @media (max-width: 730px) {
   .game-over-overlay {
@@ -908,7 +911,7 @@ body.demolish-cursor #gameCanvas {
   .ending-letter h1 { font-size: clamp(34px, 8.7vw, 43px); }
   .ending-story { margin: 10px 0 16px; font-size: 16px; line-height: 1.45; }
   .ending-tip { padding-top: 12px; margin-bottom: 16px; }
-  #restart-btn { width: 100%; }
+  .ending-actions, .ending-actions button { width: 100%; }
 }
 
 @media (max-width: 559px) and (max-height: 640px) {

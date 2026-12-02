@@ -11,7 +11,7 @@ export function mountHousingRetrofit(
   button: HTMLButtonElement,
   status: HTMLElement,
   showOnMap: (buildings: Building[]) => void
-): void {
+): (returnTo: HTMLElement) => void {
   const dialog = document.createElement('dialog');
   dialog.id = 'retrofit-dialog';
   dialog.setAttribute('aria-labelledby', 'retrofit-title');
@@ -55,7 +55,7 @@ export function mountHousingRetrofit(
       locate.className = 'retrofit-locate';
       locate.textContent = t('hud.showOnMap');
       locate.addEventListener('click', () => {
-        dialog.close();
+        dismiss();
         showOnMap([home]);
       });
       if (home.id === focusId) refocus = locate;
@@ -77,18 +77,34 @@ export function mountHousingRetrofit(
     refocus?.focus({ preventScroll: true });
   }
 
-  button.addEventListener('click', () => {
+  let returnTo: HTMLElement;
+  let inspecting = false;
+  const open = (invoker: HTMLElement) => {
     if (!gameState.isHousingRetrofitAvailable() || tickSystem.hasOpenModal()) return;
+    returnTo = invoker;
     status.hidePopover();
     updateRows();
     dialog.showModal();
+    inspecting = true;
     tickSystem.onModalOpen();
-  });
-  dialog.querySelector('.retrofit-close')!.addEventListener('click', () => dialog.close());
+  };
+  const statusButton = document.querySelector<HTMLElement>('#hud-status-toggle')!;
+  button.addEventListener('click', () => open(statusButton));
+  dialog.querySelector('.retrofit-close')!.addEventListener('click', () => dismiss());
   dialog.addEventListener('keydown', (event) => event.stopPropagation());
-  dialog.addEventListener('close', () => {
+  function dismiss(): void {
+    if (!inspecting) return;
+    inspecting = false;
+    if (dialog.open) dialog.close();
     tickSystem.onModalClose();
-    document.querySelector<HTMLElement>('#hud-status-toggle')?.focus({ preventScroll: true });
+    (returnTo.checkVisibility() ? returnTo : statusButton).focus({ preventScroll: true });
+  }
+  dialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    dismiss();
+  });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) dismiss();
   });
   const updateAvailability = () => {
     button.hidden = !gameState.isHousingRetrofitAvailable();
@@ -97,4 +113,5 @@ export function mountHousingRetrofit(
   gameState.on('cityLoaded', updateAvailability);
   gameState.on('gameOver', updateAvailability);
   updateAvailability();
+  return open;
 }

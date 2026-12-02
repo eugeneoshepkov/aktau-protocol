@@ -1,5 +1,7 @@
 import { gameState, SEASONS, SEASON_LENGTH, type ResourceTrend, type Season } from '../simulation/GameState';
-import { tickSystem } from '../simulation/TickSystem';
+import { HeatWatchClock } from '../simulation/HeatWatchClock';
+import { getManualSavePoint, type SavePoint } from '../simulation/CitySaves';
+import { NORMAL_DAY_MS, tickSystem } from '../simulation/TickSystem';
 import { musicManager } from '../managers/MusicManager';
 import { soundManager } from '../managers/SoundManager';
 import type { PipeManager } from '../managers/PipeManager';
@@ -9,6 +11,8 @@ import { ICONS, icon } from './Icons';
 import type { Building, GameOverReason, Resources } from '../types';
 import { t, td, type TranslationKey } from '../i18n';
 import { mountHousingRetrofit } from './HousingRetrofitPanel';
+import { openSavePicker } from './SavePicker';
+import { heatProjection, mountHeatPlan } from './HeatPlan';
 
 // Tooltip content for each HUD resource
 type HudTooltipKey = 'population' | 'freshWater';
@@ -26,7 +30,10 @@ export class HUD {
   private speedButtons: HTMLButtonElement[] = [];
   private tooltip: HTMLDivElement;
   private popoverLayout?: ResizeObserver;
-  private readonly speeds = [1000, 500, 250];
+  private readonly speeds = [NORMAL_DAY_MS, NORMAL_DAY_MS / 2, NORMAL_DAY_MS / 4];
+  private readonly heatClock = new HeatWatchClock(tickSystem);
+  private readonly unsubscribePlayback: () => void;
+  private heatBudget = gameState.getHeatBudget();
 
   private readonly seasonIcons: Record<Season, string> = {
     spring: ICONS.spring,
@@ -35,15 +42,23 @@ export class HUD {
     winter: ICONS.winter
   };
 
-  constructor(pipes: PipeManager, showOnMap: (buildings: Building[]) => void) {
+  constructor(pipes: PipeManager, showOnMap: (buildings: Building[]) => void, inspectHeatPipes: () => void) {
     this.pipes = pipes;
     this.container = this.createHUD();
+    this.unsubscribePlayback = tickSystem.onPlaybackChange(() => this.syncPlayback());
     document.body.appendChild(this.container);
-    mountHousingRetrofit(
+    const openRetrofit = mountHousingRetrofit(
       this.container.querySelector('#retrofit-open')!,
       this.container.querySelector('#city-status')!,
       showOnMap
     );
+    mountHeatPlan(this.container, openRetrofit, () => {
+      inspectHeatPipes();
+      const homes = gameState.getBuildings().filter(home => home.type === 'microrayon');
+      const coldHomes = homes.filter(home => !this.pipes.isSuppliedWith(home, 'heat'));
+      if (coldHomes.length) showOnMap(coldHomes);
+      this.showNotification(t('heating.mapOn', { connected: homes.length - coldHomes.length, total: homes.length }));
+    });
 
     // Create tooltip element
     this.tooltip = this.createTooltip();
@@ -55,7 +70,14 @@ export class HUD {
     gameState.on('seasonChange', () => this.updateSeason());
     gameState.on('waterShortage', () => this.pauseForRepair());
     gameState.on('heatShortage', () => this.pauseForRepair());
-    gameState.on('cityLoaded', () => this.pauseForRepair());
+    gameState.on('cityLoaded', () => {
+      this.heatClock.reset();
+      this.pauseForRepair();
+      this.refreshHeatWatch();
+    });
+    const reportAutosaveFailure = () => this.showNotification(t('hud.autosaveFailed'), true);
+    gameState.on('checkpointError', reportAutosaveFailure);
+    if (gameState.hasCheckpointError()) reportAutosaveFailure();
     gameState.on('gameOver', (data) => this.showGameOver(data as { reason: GameOverReason; day: number }));
     const archiveReport = () => rememberCityReport(gameState, this.pipes);
     window.addEventListener('pagehide', archiveReport);
@@ -200,8 +222,9 @@ export class HUD {
             <button id="hud-speed-2" class="hud-button speed-btn" aria-pressed="false">4×</button>
           </div>
           <details class="hud-options"><summary title="${t('hud.options')}" aria-label="${t('hud.options')}">•••</summary><div class="hud-options-menu">
+          <small id="hud-last-checkpoint" hidden></small>
           <button id="hud-save" class="hud-button" title="${t('hud.save')}"><span class="icon-wrap">${ICONS.save}</span>${t('hud.save')}</button>
-          <button id="hud-load" class="hud-button" title="${t('hud.load')}"><span class="icon-wrap">${ICONS.load}</span>${t('hud.load')}</button>
+          <button id="hud-load" class="hud-button" aria-haspopup="dialog"><span class="icon-wrap">${ICONS.load}</span>${t('hud.load')}</button>
           <button type="button" id="hud-export-report" class="hud-button"><span class="icon-wrap">${ICONS.book}</span>${t('report.download')}</button>
           <span class="hud-volume-control" title="${t('hud.volume')}">
             <button class="volume-icon icon-wrap" title="${t('intro.mute')}">${ICONS.volumeOn}</button>
@@ -213,6 +236,7 @@ export class HUD {
       <aside id="utility-shortage" aria-labelledby="repair-title" hidden>
         <div class="repair-copy">
           <strong id="repair-title" role="status"></strong>
+          <p id="heat-projection" hidden></p>
           <div class="repair-days">
             <span>${t('hud.repairDays')}</span>
             <span id="water-repair-days"></span>
@@ -221,13 +245,18 @@ export class HUD {
           <p id="heat-repair-hint"></p>
           <p id="water-repair-hint"></p>
         </div>
-        <button type="button" id="repair-resume" class="hud-button"><span aria-hidden="true" class="icon-wrap">${ICONS.play}</span>${t('hud.repairResume')}</button>
+        <div class="repair-actions">
+          <button type="button" id="heat-plan-open" aria-haspopup="dialog" aria-controls="heat-plan-dialog" hidden>${t('heating.plan')}</button>
+          <button type="button" id="repair-step" aria-label="${t('heating.step')}" hidden><span>${t('heating.step')}</span><span class="step-short" aria-hidden="true">${t('heating.stepShort')}</span></button>
+          <button type="button" id="repair-resume" class="hud-button"><span aria-hidden="true" class="icon-wrap">${ICONS.play}</span>${t('hud.repairResume')}</button>
+        </div>
       </aside>
       <section id="city-status" popover="auto" aria-labelledby="city-status-heading">
         <header><h2 id="city-status-heading">${t('hud.status')}</h2>
           <button type="button" class="hud-button" aria-label="${t('menu.close')}" popovertarget="city-status" popovertargetaction="hide" autofocus>${icon('close')}</button>
         </header>
         <div id="city-issues" hidden><h3>${t('hud.issues')}</h3><ul></ul></div>
+        <button type="button" id="heat-plan-status" aria-haspopup="dialog" aria-controls="heat-plan-dialog">${t('heating.plan')} <span aria-hidden="true">→</span></button>
         <button type="button" id="retrofit-open" aria-haspopup="dialog" aria-controls="retrofit-dialog" hidden>${t('retrofit.title')} <span aria-hidden="true">→</span></button>
         ${readings.map(([key, symbol, label]) => `
           <div class="hud-reading">
@@ -276,12 +305,33 @@ export class HUD {
     });
 
     this.pauseButton?.addEventListener('click', () => this.togglePause());
+    const step = container.querySelector<HTMLButtonElement>('#repair-step')!;
+    step.addEventListener('click', () => {
+      if (!tickSystem.isPausedState() || gameState.isGameOver() || tickSystem.hasOpenModal()) return;
+      tickSystem.manualTick();
+      if (step.hidden && !gameState.isGameOver() && !document.querySelector('dialog[open]')) {
+        this.pauseButton?.focus({ preventScroll: true });
+      }
+    });
     container.querySelector('#repair-resume')!.addEventListener('click', () => {
       if (!tickSystem.isPausedState() || tickSystem.hasOpenModal()) return;
       this.pauseButton?.focus({ preventScroll: true });
       this.togglePause();
     });
     const options = container.querySelector<HTMLDetailsElement>('.hud-options')!;
+    const lastCheckpoint = options.querySelector<HTMLElement>('#hud-last-checkpoint')!;
+    const showLastCheckpoint = () => {
+      if (!options.open) return;
+      const latest = gameState.getCheckpoints()[0];
+      const failed = gameState.hasCheckpointError();
+      lastCheckpoint.hidden = !latest && !failed;
+      lastCheckpoint.classList.toggle('autosave-warning', failed);
+      if (failed) lastCheckpoint.textContent = t('hud.autosaveFailed');
+      else if (latest) lastCheckpoint.textContent = t('hud.lastAutosave', { day: latest.day });
+    };
+    options.addEventListener('toggle', showLastCheckpoint);
+    gameState.on('checkpointChange', showLastCheckpoint);
+    gameState.on('checkpointError', showLastCheckpoint);
     document.addEventListener('pointerdown', (event) => {
       if (!options.contains(event.target as Node)) options.open = false;
     });
@@ -305,22 +355,7 @@ export class HUD {
       }
     });
 
-    loadBtn?.addEventListener('click', () => {
-      if (!gameState.hasSave()) {
-        this.showNotification(t('hud.noSave'), true);
-        return;
-      }
-      tickSystem.pause();
-      this.syncPlayback();
-      if (gameState.load()) {
-        this.updateResources();
-        this.updateDay();
-        this.updateSeason();
-        this.showNotification(t('hud.loaded'));
-      } else {
-        this.showNotification(t('hud.loadFailed'), true);
-      }
-    });
+    loadBtn?.addEventListener('click', () => this.chooseSavedCity());
 
     for (let i = 0; i < 3; i++) {
       const btn = container.querySelector(`#hud-speed-${i}`) as HTMLButtonElement;
@@ -376,6 +411,20 @@ export class HUD {
     const icon = this.pauseButton?.querySelector('.pause-icon');
     if (icon) icon.innerHTML = paused ? ICONS.play : ICONS.pause;
     this.pauseButton?.setAttribute('aria-pressed', String(paused));
+    this.pauseButton?.setAttribute('aria-label', t(paused ? 'hud.repairResume' : 'hud.pause'));
+    this.speedButtons.forEach((button, index) => {
+      const active = this.speeds[index] === tickSystem.getTickRate();
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    this.updateRepairStrip();
+  }
+
+  private refreshHeatWatch(): void {
+    this.heatBudget = gameState.getHeatBudget();
+    this.heatClock.update(gameState.isGameOver() ? 'steady' : this.heatBudget.status);
+    const trend = this.trendElements.get('heat');
+    if (trend) this.updateTrend(trend, this.heatBudget.margin, true);
     this.updateRepairStrip();
   }
 
@@ -383,15 +432,30 @@ export class HUD {
     const water = gameState.getWaterRepairDays();
     const heat = gameState.getHeatRepairDays();
     const strip = this.container.querySelector<HTMLElement>('#utility-shortage')!;
-    strip.hidden = (water === null && heat === null) || gameState.isGameOver();
+    const budget = this.heatBudget;
+    const watching = budget.status !== 'steady';
+    strip.dataset.heat = budget.status;
+    strip.hidden = (water === null && heat === null && !watching) || gameState.isGameOver();
+    const paused = tickSystem.isPausedState();
+    strip.querySelector<HTMLButtonElement>('#repair-step')!.hidden = !paused || !watching || strip.hidden;
     if (strip.hidden) return;
 
     const both = water !== null && heat !== null;
     const issue = both ? 'waterAndHeatRepair' : heat !== null ? 'heatRepair' : 'waterRepair';
-    const paused = tickSystem.isPausedState();
-    const title = t(`hud.${issue}${paused ? 'Paused' : ''}`);
+    const phase = budget.status === 'unserved' ? 'unserved' : budget.status === 'urgent' ? 'urgent' : 'drawing';
+    const repairTitle = t(`hud.${issue}${paused ? 'Paused' : ''}`);
+    const heatTitle = t(`heating.${phase}`);
+    const title = water !== null && heat === null && watching
+      ? repairTitle + ' · ' + heatTitle
+      : water !== null || heat !== null ? repairTitle
+      : heatTitle + (paused ? ' · ' + t('heating.paused') : '');
     const heading = strip.querySelector<HTMLElement>('#repair-title')!;
     if (heading.textContent !== title) heading.textContent = title;
+    const forecast = strip.querySelector<HTMLElement>('#heat-projection')!;
+    forecast.hidden = !watching;
+    if (watching) forecast.textContent = heatProjection(budget);
+    strip.querySelector<HTMLElement>('.repair-days')!.hidden = water === null && heat === null;
+    strip.querySelector<HTMLButtonElement>('#heat-plan-open')!.hidden = !watching;
 
     for (const [resource, days] of [['water', water], ['heat', heat]] as const) {
       const counter = strip.querySelector<HTMLElement>(`#${resource}-repair-days`)!;
@@ -412,8 +476,9 @@ export class HUD {
   }
 
   private heatRepairHint(): TranslationKey {
-    if (gameState.hasUnheatedResidents()) return 'hud.heatRepairPipes';
-    if (gameState.getResources().heat > 0) return 'hud.heatRepairCheck';
+    if (this.heatBudget.unheatedHomes > 0) return 'hud.heatRepairPipes';
+    if (this.heatBudget.margin >= 0 || (this.heatBudget.daysOfCover ?? 0) > 0) return 'hud.heatRepairCheck';
+    if (gameState.getBuildings().some(home => gameState.getRetrofitStatus(home) === 'ready')) return 'heating.repairFit';
     if (gameState.canDispatchSupply('heat')) return 'hud.heatRepairShift';
     const cost = gameState.getEffectiveCost('thermal_plant');
     if (cost && gameState.getResources().electricity >= (cost.electricity ?? 0)) {
@@ -428,18 +493,51 @@ export class HUD {
 
     const notification = document.createElement('div');
     notification.className = `hud-notification ${isError ? 'error' : 'success'}`;
+    notification.setAttribute('role', isError ? 'alert' : 'status');
     notification.textContent = message;
     document.body.appendChild(notification);
 
     setTimeout(() => notification.remove(), 2000);
   }
 
+  private chooseSavedCity(ending?: HTMLDialogElement, points?: readonly SavePoint[]): void {
+    if (tickSystem.hasOpenModal()) return;
+    let restored = false;
+    const opened = openSavePicker(
+      point => {
+        restored = gameState.loadSavePoint(point);
+        return restored;
+      },
+      () => {
+        tickSystem.onModalClose();
+        if (restored) {
+          // Give the player time to inspect the restored city before the next simulated day.
+          tickSystem.pause();
+          if (ending) {
+            ending.close();
+            ending.remove();
+            tickSystem.start();
+          }
+          this.updateDay();
+          this.showNotification(t('hud.loaded'));
+          this.pauseButton?.focus({ preventScroll: true });
+        } else if (!ending) {
+          this.container.querySelector<HTMLElement>('.hud-options summary')!.focus({ preventScroll: true });
+        }
+        this.syncPlayback();
+      },
+      points
+    );
+    if (opened) {
+      tickSystem.onModalOpen();
+      this.syncPlayback();
+    } else {
+      this.showNotification(t('hud.noSave'), true);
+    }
+  }
+
   private setSpeed(index: number): void {
     tickSystem.setTickRate(this.speeds[index]);
-    this.speedButtons.forEach((btn, i) => {
-      btn.classList.toggle('active', i === index);
-      btn.setAttribute('aria-pressed', String(i === index));
-    });
   }
 
   private updateResources(): void {
@@ -470,7 +568,7 @@ export class HUD {
         this.tempElement.classList.remove('warning', 'critical');
       }
     }
-    this.updateRepairStrip();
+    this.refreshHeatWatch();
     this.updateIssues();
   }
 
@@ -523,18 +621,14 @@ export class HUD {
 
   private updateTrends(trends: ResourceTrend): void {
     for (const [key, element] of this.trendElements) {
-      const value = trends[key as keyof ResourceTrend];
-      if (value > 0) {
-        element.textContent = `+${value}`;
-        element.className = 'hud-trend positive';
-      } else if (value < 0) {
-        element.textContent = `${value}`;
-        element.className = 'hud-trend negative';
-      } else {
-        element.textContent = '';
-        element.className = 'hud-trend';
-      }
+      if (key !== 'heat') this.updateTrend(element, trends[key as keyof ResourceTrend]);
     }
+  }
+
+  private updateTrend(element: HTMLElement, value: number, perDay = false): void {
+    const amount = value > 0 ? '+' + value : String(value);
+    element.textContent = value === 0 ? '' : perDay ? t('heating.rate', { amount }) : amount;
+    element.className = 'hud-trend' + (value > 0 ? ' positive' : value < 0 ? ' negative' : '');
   }
 
   private updateDay(): void {
@@ -561,9 +655,17 @@ export class HUD {
   }
 
   private showGameOver({ reason, day }: { reason: GameOverReason; day: number }): void {
+    tickSystem.stop();
     rememberCityReport(gameState, this.pipes);
     this.updateRepairStrip();
     const dialog = document.createElement('dialog');
+    const checkpoints = gameState.getCheckpoints();
+    const needsRepair = (point: SavePoint) =>
+      point.waterRepairDays !== null || point.heatRepairDays !== null;
+    // Lead with days before a supply shortage, then offer the manual slot from any city.
+    const recovery = [...checkpoints.filter(point => !needsRepair(point)), ...checkpoints.filter(needsRepair)];
+    const manual = getManualSavePoint();
+    if (manual) recovery.push(manual);
     dialog.className = 'game-over-overlay';
     dialog.setAttribute('aria-labelledby', 'ending-title');
     const symbols = {
@@ -590,7 +692,10 @@ export class HUD {
             <span class="ending-symbol" aria-hidden="true">${symbols[reason]}</span>
             <div><strong>${t('gameover.nextTime')}</strong><p>${t(`gameover.tip.${reason}`)}</p></div>
           </aside>
-          <button type="button" id="restart-btn">${t('gameover.restart')}<span aria-hidden="true">→</span></button>
+          <div class="ending-actions">
+            ${recovery.length ? `<button type="button" id="ending-restore" aria-haspopup="dialog">${t('gameover.restore')}<span aria-hidden="true">→</span></button>` : ''}
+            <button type="button" id="restart-btn">${t('gameover.restart')}</button>
+          </div>
           <button type="button" id="ending-export-report" class="report-link">${t('report.download')}</button>
         </section>
       </div>
@@ -599,6 +704,7 @@ export class HUD {
     art.addEventListener('error', () => art.remove(), { once: true });
     dialog.addEventListener('cancel', event => event.preventDefault());
     dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.querySelector('#ending-restore')?.addEventListener('click', () => this.chooseSavedCity(dialog, recovery));
     dialog.querySelector('#restart-btn')!.addEventListener('click', () => window.location.reload());
     dialog.querySelector('#ending-export-report')!.addEventListener('click', () => {
       downloadCityReport(currentCityReport(gameState, this.pipes));
@@ -642,6 +748,7 @@ export class HUD {
   }
 
   public dispose(): void {
+    this.unsubscribePlayback();
     this.popoverLayout?.disconnect();
     this.container.remove();
     this.tooltip.remove();

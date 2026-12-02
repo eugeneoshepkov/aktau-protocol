@@ -1,7 +1,8 @@
+import { FORCED_EVENT_INTERVAL, WEATHER_DURATIONS, isWeatherSnapshot } from './WeatherSave';
 import { gameState, type GameEventCallback } from './GameState';
 
 export interface GameEvent {
-  id: string;
+  id: keyof typeof WEATHER_DURATIONS;
   name: string;
   icon: string;
   chance: number;
@@ -20,14 +21,13 @@ interface ActiveEvent {
 // A subscription or save restore synchronizes the scene without replaying a weather cue.
 type EventsListener = (events: ActiveEvent[], reason: 'sync' | 'change') => void;
 
-const EVENTS: GameEvent[] = [
+const EVENTS: GameEvent[] = ([
   // Year-round events
   {
     id: 'sandstorm',
     name: 'Sandstorm',
     icon: '🌪️',
     chance: 0.04,
-    duration: 5,
     effect: () => {},
     onEnd: () => {},
     visualEffect: 'sandstorm'
@@ -37,7 +37,6 @@ const EVENTS: GameEvent[] = [
     name: 'Cold Snap',
     icon: '🥶',
     chance: 0.04,
-    duration: 3,
     effect: () => {},
     onEnd: () => {},
     visualEffect: 'frost'
@@ -47,7 +46,6 @@ const EVENTS: GameEvent[] = [
     name: 'Equipment Failure',
     icon: '⚠️',
     chance: 0.03,
-    duration: 2,
     effect: () => {},
     onEnd: () => {}
   },
@@ -56,7 +54,6 @@ const EVENTS: GameEvent[] = [
     name: 'Population Surge',
     icon: '📈',
     chance: 0.03,
-    duration: 7,
     effect: () => {},
     onEnd: () => {}
   },
@@ -65,7 +62,6 @@ const EVENTS: GameEvent[] = [
     name: 'Reactor SCRAM',
     icon: '☢️',
     chance: 0.015,
-    duration: 3,
     effect: () => {
       // Instant: spike reactor temp by 15°C
       gameState.adjustReactorTemp(15);
@@ -77,7 +73,6 @@ const EVENTS: GameEvent[] = [
     name: 'Water Contamination',
     icon: '☣️',
     chance: 0.02,
-    duration: 4,
     effect: () => {
       // Instant: lose 30% of freshwater
       const resources = gameState.getResources();
@@ -91,7 +86,6 @@ const EVENTS: GameEvent[] = [
     name: 'Favorable Winds',
     icon: '💨',
     chance: 0.02,
-    duration: 5,
     effect: () => {},
     onEnd: () => {}
   },
@@ -101,7 +95,6 @@ const EVENTS: GameEvent[] = [
     name: 'Heat Wave',
     icon: '🌡️',
     chance: 0.05,
-    duration: 4,
     effect: () => {},
     onEnd: () => {},
     seasonRestriction: 'summer',
@@ -112,7 +105,6 @@ const EVENTS: GameEvent[] = [
     name: 'Algae Bloom',
     icon: '🦠',
     chance: 0.04,
-    duration: 5,
     effect: () => {},
     onEnd: () => {},
     seasonRestriction: 'summer'
@@ -123,7 +115,6 @@ const EVENTS: GameEvent[] = [
     name: 'Blizzard',
     icon: '🌨️',
     chance: 0.06,
-    duration: 4,
     effect: () => {},
     onEnd: () => {},
     seasonRestriction: 'winter',
@@ -134,7 +125,6 @@ const EVENTS: GameEvent[] = [
     name: 'Arctic Front',
     icon: '❄️',
     chance: 0.04,
-    duration: 5,
     effect: () => {},
     onEnd: () => {},
     seasonRestriction: 'winter',
@@ -145,12 +135,11 @@ const EVENTS: GameEvent[] = [
     name: 'Pipe Freeze',
     icon: '🧊',
     chance: 0.04,
-    duration: 2,
     effect: () => {},
     onEnd: () => {},
     seasonRestriction: 'winter'
   }
-];
+] satisfies Omit<GameEvent, 'duration'>[]).map(event => ({ ...event, duration: WEATHER_DURATIONS[event.id] }));
 
 class EventSystemClass {
   private activeEvents: ActiveEvent[] = [];
@@ -166,7 +155,6 @@ class EventSystemClass {
   // Guaranteed event cadence tracking
   private daysSinceLastEvent: number = 0;
   private readonly MIN_EVENT_INTERVAL = 8;
-  private readonly FORCED_EVENT_INTERVAL = 20; // Force event after this many days
 
   constructor() {
     gameState.on('dayAdvance', this.onDayAdvance.bind(this) as GameEventCallback);
@@ -187,31 +175,12 @@ class EventSystemClass {
       this.reset();
       return true;
     }
-    if (!snapshot || typeof snapshot !== 'object') return false;
-    const { daysSinceLastEvent, activeEvents } = snapshot as Record<string, unknown>;
-    if (
-      typeof daysSinceLastEvent !== 'number' ||
-      !Number.isSafeInteger(daysSinceLastEvent) ||
-      daysSinceLastEvent < 0 ||
-      daysSinceLastEvent > this.FORCED_EVENT_INTERVAL ||
-      !Array.isArray(activeEvents)
-    )
-      return false;
-    const restored: ActiveEvent[] = [];
-    for (const entry of activeEvents) {
-      const event = EVENTS.find((e) => e.id === entry?.id);
-      if (
-        !event ||
-        !Number.isSafeInteger(entry.remainingDays) ||
-        entry.remainingDays < 1 ||
-        entry.remainingDays > event.duration ||
-        restored.some((item) => item.event === event)
-      )
-        return false;
-      restored.push({ event, remainingDays: entry.remainingDays });
-    }
-    this.daysSinceLastEvent = daysSinceLastEvent;
-    this.activeEvents = restored;
+    if (!isWeatherSnapshot(snapshot)) return false;
+    this.daysSinceLastEvent = snapshot.daysSinceLastEvent;
+    this.activeEvents = snapshot.activeEvents.map(({ id, remainingDays }) => ({
+      event: EVENTS.find(event => event.id === id)!,
+      remainingDays
+    }));
     this.applyModifiers();
     this.notifyListeners('sync');
     return true;
@@ -231,7 +200,7 @@ class EventSystemClass {
     
     if (!this.tryTriggerNewEvent(urgencyMultiplier)) {
       // Force an event if it's been too long
-      if (this.daysSinceLastEvent >= this.FORCED_EVENT_INTERVAL) {
+      if (this.daysSinceLastEvent >= FORCED_EVENT_INTERVAL) {
         this.forceRandomEvent();
       }
     }

@@ -1,14 +1,17 @@
 import { gameState } from './GameState';
 
+export const NORMAL_DAY_MS = 1000;
+
 export class TickSystem {
   private intervalId: number | null = null;
   private tickRate: number; // milliseconds per tick (1 tick = 1 day)
   private isPaused: boolean = false;
   private onTickCallbacks: Array<() => void> = [];
+  private readonly playbackListeners = new Set<() => void>();
   private openModalCount: number = 0;
   private wasPausedBeforeModal: boolean = false;
 
-  constructor(tickRate: number = 1000) {
+  constructor(tickRate: number = NORMAL_DAY_MS) {
     this.tickRate = tickRate;
   }
 
@@ -44,12 +47,18 @@ export class TickSystem {
    * Pause/resume the game
    */
   public pause(): void {
+    // A warning or deliberate pause during a dialog must survive closing that dialog.
+    if (this.openModalCount > 0) this.wasPausedBeforeModal = true;
+    if (this.isPaused) return;
     this.isPaused = true;
+    this.playbackListeners.forEach(listener => listener());
     console.log('Game paused');
   }
 
   public resume(): void {
+    if (!this.isPaused) return;
     this.isPaused = false;
+    this.playbackListeners.forEach(listener => listener());
     console.log('Game resumed');
   }
 
@@ -63,6 +72,11 @@ export class TickSystem {
 
   public isPausedState(): boolean {
     return this.isPaused;
+  }
+
+  public onPlaybackChange(listener: () => void): () => void {
+    this.playbackListeners.add(listener);
+    return () => this.playbackListeners.delete(listener);
   }
 
   public hasOpenModal(): boolean {
@@ -131,11 +145,13 @@ export class TickSystem {
    * Change tick rate (speed)
    */
   public setTickRate(ms: number): void {
+    if (ms === this.tickRate) return;
     this.tickRate = ms;
     if (this.intervalId !== null) {
       this.stop();
       this.start();
     }
+    this.playbackListeners.forEach(listener => listener());
   }
 
   public getTickRate(): number {

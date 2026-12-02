@@ -1,7 +1,7 @@
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { ArcRotateCameraPointersInput } from '@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput';
 import { Plane } from '@babylonjs/core/Maths/math.plane';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Vector3, type Vector2 } from '@babylonjs/core/Maths/math.vector';
 import type { Scene } from '@babylonjs/core/scene';
 import { Animation } from '@babylonjs/core/Animations/animation';
 import { EasingFunction, CubicEase } from '@babylonjs/core/Animations/easing';
@@ -21,6 +21,14 @@ import { normalizeKey } from '../utils/keyboard';
 let cameraInstance: IsometricCamera | null = null;
 // The historic waterfront continues east beyond the playable lots.
 const waterfrontLimitX = GRID_SIZE * TILE_SIZE + 10;
+
+interface CameraView {
+  target: Vector3;
+  offset: Vector2;
+  alpha: number;
+  beta: number;
+  radius: number;
+}
 
 export class MapPointers extends ArcRotateCameraPointersInput {
   private readonly ground = Plane.FromPositionAndNormal(Vector3.Zero(), Vector3.Up());
@@ -70,7 +78,8 @@ export class IsometricCamera {
   private shakeTime = 0;
   private originalTarget: Vector3 | null = null;
   private home = Vector3.Zero();
-  private beforeSight: { target: Vector3; alpha: number; beta: number; radius: number } | null = null;
+  private beforeSight: CameraView | null = null;
+  private beforePassengerPreview: (CameraView & Pick<ArcRotateCamera, 'lowerBetaLimit' | 'upperRadiusLimit'>) | null = null;
   private activeSight: AbstractMesh | null = null;
   private sightCard: HTMLElement | null = null;
   private readonly cardResize = new ResizeObserver(() => this.frameSightCard());
@@ -179,6 +188,7 @@ export class IsometricCamera {
   }
 
   private processKeyboardInput(): void {
+    if (this.beforePassengerPreview) return;
     if (this.keysPressed.size === 0) {
       this.clampCameraTarget();
       return;
@@ -314,11 +324,23 @@ export class IsometricCamera {
     this.camera.inertialAlphaOffset = this.camera.inertialBetaOffset = this.camera.inertialRadiusOffset = 0;
   }
 
+  private captureView(): CameraView {
+    const { target, targetScreenOffset, alpha, beta, radius } = this.camera;
+    return { target: target.clone(), offset: targetScreenOffset.clone(), alpha, beta, radius };
+  }
+
+  private restoreView(view: CameraView): void {
+    this.stopMotion();
+    this.camera.setTarget(view.target);
+    this.camera.alpha = view.alpha;
+    this.camera.beta = view.beta;
+    this.camera.radius = view.radius;
+    this.camera.targetScreenOffset.copyFrom(view.offset);
+  }
+
   public visitSight(mesh: AbstractMesh, card: HTMLElement): void {
     const camera = this.camera;
-    this.beforeSight ??= {
-      target: camera.target.clone(), alpha: camera.alpha, beta: camera.beta, radius: camera.radius
-    };
+    this.beforeSight ??= this.captureView();
     this.stopMotion();
     this.activeSight = mesh;
     this.sightCard = card;
@@ -359,16 +381,80 @@ export class IsometricCamera {
   public leaveSight(): void {
     const saved = this.beforeSight;
     if (!saved) return;
-    this.stopMotion();
-    this.camera.setTarget(saved.target);
-    this.camera.alpha = saved.alpha;
-    this.camera.beta = saved.beta;
-    this.camera.radius = saved.radius;
-    this.camera.targetScreenOffset.set(0, 0);
+    this.restoreView(saved);
     this.activeSight = null;
     this.sightCard = null;
     this.cardResize.disconnect();
     this.beforeSight = null;
+  }
+
+  public previewPassengerPath(points: readonly { x: number; z: number }[], sheet: DOMRect): void {
+    if (!points.length) return;
+    const camera = this.camera;
+    this.beforePassengerPreview ??= {
+      ...this.captureView(), lowerBetaLimit: camera.lowerBetaLimit, upperRadiusLimit: camera.upperRadiusLimit
+    };
+    this.stopMotion();
+    const canvas = this.scene.getEngine().getRenderingCanvas()!;
+    const { width, height, top, left } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
+
+    // On wide screens the map is beside the route sheet; on phones it is above it.
+    const mapTop = Math.min(60, height * 0.14);
+    const leftSpace = Math.max(0, sheet.left - left);
+    const topSpace = Math.max(0, sheet.top - top - mapTop);
+    const beside = leftSpace * (height - mapTop) > topSpace * width;
+    const mapWidth = beside ? leftSpace : width;
+    const mapHeight = beside ? height - mapTop : topSpace;
+    const offsetX = (mapWidth - width) / 2;
+    const offsetY = (height - mapHeight) / 2 - mapTop;
+
+    const path = points.map(({ x, z }) => new Vector3(x, 0.25, z));
+    const bounds = [...path];
+    // Both curb markers cover almost a full tile on each side of their centers.
+    for (const curb of [path[0], path[path.length - 1]]) {
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+        bounds.push(new Vector3(curb.x + dx, curb.y, curb.z + dz));
+      }
+    }
+    const min = bounds[0].clone(), max = min.clone();
+    for (const point of bounds) {
+      min.minimizeInPlace(point);
+      max.maximizeInPlace(point);
+    }
+    camera.setTarget(Vector3.Center(min, max));
+    camera.alpha = ISOMETRIC_ALPHA;
+    // Look down the streets while planning so apartment roofs don't hide the route.
+    camera.lowerBetaLimit = camera.beta = 0.32;
+    camera.targetScreenOffset.set(0, 0);
+    const view = camera.getViewMatrix(true);
+    const focalPixels = height / (2 * Math.tan(camera.fov / 2));
+    const halfWidth = Math.max(1, mapWidth / 2 - 26);
+    const halfHeight = Math.max(1, mapHeight / 2 - 26);
+    let radius = 8;
+    for (const point of bounds) {
+      const local = Vector3.TransformCoordinates(point, view);
+      const depth = camera.radius - local.z;
+      // Fit each turn inside the open map, including the perspective shift of the nearer curb.
+      const fitX = Math.abs(focalPixels * local.x + offsetX * depth) / halfWidth;
+      const fitY = Math.abs(focalPixels * local.y + offsetY * depth) / halfHeight;
+      radius = Math.max(radius, depth + Math.max(fitX, fitY));
+    }
+    camera.upperRadiusLimit = Math.max(MAX_ZOOM, radius);
+    camera.radius = radius;
+    camera.targetScreenOffset.set(offsetX * camera.radius / focalPixels, offsetY * camera.radius / focalPixels);
+  }
+
+  public endPassengerPreview(restore: boolean): void {
+    if (!this.beforePassengerPreview) return;
+    this.camera.lowerBetaLimit = this.beforePassengerPreview.lowerBetaLimit;
+    this.camera.upperRadiusLimit = this.beforePassengerPreview.upperRadiusLimit;
+    if (restore) this.restoreView(this.beforePassengerPreview);
+    else {
+      this.camera.beta = this.beforePassengerPreview.beta;
+      this.camera.targetScreenOffset.set(0, 0);
+    }
+    this.beforePassengerPreview = null;
   }
 
   public resetView(): void {

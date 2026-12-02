@@ -2,12 +2,18 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { getCameraInstance } from '../engine/Camera';
 import { t } from '../i18n';
 import { soundManager } from '../managers/SoundManager';
-import { passengerDestinationPosition, passengerStopPosition } from '../models/PassengerBus';
+import {
+  passengerDestinationPosition,
+  passengerRoutePath,
+  passengerStopPosition,
+  previewPassengerRoute
+} from '../models/PassengerBus';
 import { gameState, RESERVE_CREW_DAYS } from '../simulation/GameState';
 import {
   ABAY_MORALE_BONUS,
   MAEK_CREW_DAYS,
   type PassengerDestination,
+  type PassengerRoute,
   type PassengerStop
 } from '../simulation/PassengerRoute';
 import { tickSystem } from '../simulation/TickSystem';
@@ -20,6 +26,16 @@ export class PassengerRoutePanel {
   private readonly submit: HTMLButtonElement;
   private readonly button: HTMLButtonElement;
   private readonly lockedHint: HTMLElement;
+  private preview: PassengerRoute | null = null;
+  private readonly framePreview = () => {
+    if (this.dialog.open && this.preview) {
+      getCameraInstance()?.previewPassengerPath(
+        passengerRoutePath(this.preview),
+        this.dialog.getBoundingClientRect()
+      );
+    }
+  };
+  private readonly sheetResize = new ResizeObserver(this.framePreview);
 
   constructor(button: HTMLButtonElement, lockedHint: HTMLElement, beforeTrip: () => void) {
     this.button = button;
@@ -64,13 +80,35 @@ export class PassengerRoutePanel {
       this.updateAction();
       this.dialog.showModal();
       tickSystem.onModalOpen();
+      this.showPreview();
+      this.sheetResize.observe(this.dialog);
+      window.addEventListener('resize', this.framePreview);
     });
     this.dialog
       .querySelector('.passenger-close')!
       .addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('keydown', (event) => event.stopPropagation());
-    this.dialog.addEventListener('close', () => tickSystem.onModalClose());
-    this.form.addEventListener('change', () => this.updateAction());
+    this.dialog.addEventListener('close', () => {
+      this.endPreview(true);
+      tickSystem.onModalClose();
+    });
+    for (const option of this.form.querySelectorAll<HTMLLabelElement>('.passenger-option')) {
+      const input = option.querySelector('input')!;
+      option.addEventListener('pointerenter', (event) => {
+        if (event.pointerType !== 'touch') this.showPreview(input.disabled ? undefined : input);
+      });
+      input.addEventListener('focus', () => this.showPreview(input));
+      const returnToSelection = (event: PointerEvent | FocusEvent) => {
+        const next = event.relatedTarget;
+        if (!(next instanceof Element && next.closest('.passenger-option'))) this.showPreview();
+      };
+      option.addEventListener('pointerleave', returnToSelection);
+      input.addEventListener('blur', returnToSelection);
+    }
+    this.form.addEventListener('change', () => {
+      this.updateAction();
+      this.showPreview();
+    });
     this.form.addEventListener('submit', (event) => {
       event.preventDefault();
       const stop = this.stops.value as PassengerStop;
@@ -78,6 +116,7 @@ export class PassengerRoutePanel {
       const current = gameState.getPassengerRoute();
       const unchanged = current?.stop === stop && current.destination === destination;
       if (!unchanged && !gameState.setPassengerRoute(stop, destination)) return;
+      this.endPreview(false);
       this.dialog.close();
       beforeTrip();
       const station = unchanged
@@ -98,6 +137,29 @@ export class PassengerRoutePanel {
 
   private get destinations(): RadioNodeList {
     return this.form.elements.namedItem('passenger-destination') as RadioNodeList;
+  }
+
+  private showPreview(option?: HTMLInputElement): void {
+    if (!this.dialog.open) return;
+    const stop = (
+      option?.name === 'passenger-stop' ? option.value : this.stops.value
+    ) as PassengerStop;
+    const destination = (
+      option?.name === 'passenger-destination' ? option.value : this.destinations.value
+    ) as PassengerDestination;
+    if (this.preview?.stop === stop && this.preview.destination === destination) return;
+    this.preview = { stop, destination };
+    previewPassengerRoute(this.preview);
+    this.framePreview();
+  }
+
+  private endPreview(restoreView: boolean): void {
+    if (!this.preview) return;
+    this.sheetResize.disconnect();
+    window.removeEventListener('resize', this.framePreview);
+    this.preview = null;
+    previewPassengerRoute(null);
+    getCameraInstance()?.endPassengerPreview(restoreView);
   }
 
   private updateAction(): void {

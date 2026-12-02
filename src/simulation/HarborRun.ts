@@ -1,3 +1,5 @@
+import { seasonOn } from './CityCalendar';
+
 export const HARBOR_UNLOCK_ORDERS = 3;
 export const HARBOR_TRAVEL_DAYS = 4;
 
@@ -30,4 +32,9 @@ export function isHarborRun(value: unknown, day: number): value is HarborRun {
     departureDay >= 1 &&
     departureDay <= day
   );
+}
+
+export function harborOffersOn(day: number): readonly HarborCargo[] {
+  const season = seasonOn(day);
+  return ['batteries', season === 'autumn' || season === 'winter' ? 'fuel' : 'water'];
 }

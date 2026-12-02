@@ -64,6 +64,31 @@ test('construction respects the existing waterfront, including when an older cit
     expect(quay.isVisible).toBe(true);
     expect(quay.isDisposed()).toBe(false);
 
+    // Two lots can overlap the same registered outcrop. Rewind from the remaining building
+    // to an empty shore, then load the developed city again.
+    const shelf = scene.getMeshByName('First Microrayon limestone 0')!;
+    const bounds = shelf.getBoundingInfo().boundingBox;
+    const gridX = Math.floor(bounds.minimumWorld.x), gridZ = Math.floor(bounds.minimumWorld.z);
+    expect(gridX + 1).toBeLessThanOrEqual(Math.floor(bounds.maximumWorld.x));
+    const developed = JSON.stringify({ ...initial, buildings: [
+      { id: 'shore-1', type: 'pump', gridX, gridZ },
+      { id: 'shore-2', type: 'pump', gridX: gridX + 1, gridZ }
+    ] });
+    save = developed;
+    expect(gameState.load()).toBe(true);
+    expect(shelf.isVisible).toBe(false);
+    expect(gameState.removeBuilding('shore-1')).toBe(true);
+    expect(shelf.isVisible).toBe(false);
+    save = JSON.stringify(initial);
+    expect(gameState.load()).toBe(true);
+    expect(shelf.isVisible).toBe(true);
+    expect(shelf.isDisposed()).toBe(false);
+    save = developed;
+    expect(gameState.load()).toBe(true);
+    expect(gameState.removeBuilding('shore-1')).toBe(true);
+    expect(gameState.removeBuilding('shore-2')).toBe(true);
+    expect(shelf.isVisible).toBe(true);
+
     // With this inland reactor the default heating works lot (34, 11) intersects the stores.
     save = JSON.stringify({
       ...initial,

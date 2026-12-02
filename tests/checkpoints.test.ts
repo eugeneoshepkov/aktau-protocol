@@ -1,0 +1,238 @@
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
+import { GameState } from '../src/simulation/GameState';
+import { getResumePoint, listSavePoints } from '../src/simulation/CitySaves';
+import { STARTER_DISTRICT } from '../src/simulation/DistrictPlan';
+
+const historyKey = 'aktau-checkpoints';
+const manualKey = 'aktau-save';
+let previousStorage: PropertyDescriptor | undefined;
+let blockedWrites: boolean;
+let items: Map<string, string>;
+
+beforeEach(() => {
+  previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  items = new Map();
+  blockedWrites = false;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (blockedWrites) throw new DOMException('Storage full', 'QuotaExceededError');
+        items.set(key, value);
+      },
+      removeItem: (key: string) => items.delete(key)
+    }
+  });
+});
+
+afterEach(() => {
+  if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
+  else Reflect.deleteProperty(globalThis, 'localStorage');
+});
+
+function newCity(): GameState {
+  const city = new GameState();
+  city.setConnectionChecker(() => ({ isFullyOperational: true, hasHeat: true }));
+  for (const { type, x, z } of STARTER_DISTRICT) city.placeBuilding(type, x, z);
+  city.beginCheckpointHistory();
+  return city;
+}
+
+function advance(city: GameState, target: number): void {
+  for (let day = city.getDay(); day < target; day++) city.tick();
+  expect(city.getDay()).toBe(target);
+}
+
+test('the three rolling checkpoints and independent manual save restore the selected timeline', () => {
+  let clock = 1_000;
+  using now = spyOn(Date, 'now').mockImplementation(() => ++clock);
+  const city = newCity();
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([1]);
+  advance(city, 5);
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([1]);
+  advance(city, 11);
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([11, 6, 1]);
+  advance(city, 12);
+  expect(city.save()).toBe(true);
+  const manual = items.get(manualKey);
+  expect(getResumePoint()).toMatchObject({ source: 'manual', day: 12, population: city.getResources().population });
+  advance(city, 16);
+  expect(getResumePoint()).toMatchObject({ source: 'checkpoint', day: 16 });
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([16, 11, 6]);
+  expect(items.get(manualKey)).toBe(manual);
+  expect(listSavePoints().map(p => p.day)).toEqual([16, 12, 11, 6]);
+
+  const originalDay16 = city.getCheckpoints()[0];
+  const day6 = city.getCheckpoints()[2];
+  expect(city.loadCheckpoint(day6.id)).toBe(true);
+  expect(city.getDay()).toBe(6);
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([6]);
+  expect(getResumePoint()).toMatchObject({ source: 'checkpoint', day: 6 });
+  expect(items.get(manualKey)).toBe(manual);
+  expect(city.loadCheckpoint(originalDay16.id)).toBe(false);
+  advance(city, 11);
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([11, 6]);
+  expect(city.load()).toBe(true);
+  expect(city.getDay()).toBe(12);
+});
+
+test('starting a new city replaces its recovery history and an older tab cannot overwrite it', () => {
+  const first = newCity();
+  advance(first, 9);
+  expect(first.save()).toBe(true);
+  const manual = items.get(manualKey);
+  const before = items.get(historyKey);
+  const idleTitle = new GameState();
+  idleTitle.reset();
+  expect(items.get(historyKey)).toBe(before);
+
+  const second = newCity();
+  const replacement = items.get(historyKey);
+  expect(replacement).not.toBe(before);
+  expect(second.getCheckpoints().map(p => p.day)).toEqual([1]);
+  expect(getResumePoint()).toMatchObject({ day: 1, source: 'checkpoint' });
+  advance(first, 11);
+  expect(items.get(historyKey)).toBe(replacement);
+  expect(items.get(manualKey)).toBe(manual);
+  const fromTitle = new GameState();
+  expect(fromTitle.resumeLatest()).toBe(true);
+  expect(fromTitle.getDay()).toBe(1);
+  expect(fromTitle.load()).toBe(true);
+  expect(fromTitle.getDay()).toBe(9);
+});
+
+test('water emergencies retain a healthy checkpoint and a terminal city cannot overwrite a save', () => {
+  const city = newCity();
+  const healthy = city.getCheckpoints()[0];
+  expect(city.save()).toBe(true);
+  const manual = items.get(manualKey);
+  // Miss repeated deliveries, with relief between checkpoint days 6, 11 and 16.
+  for (let day = 1; day < 16; day++) {
+    const relief = day === 7 || day === 13;
+    city.addResources({ freshWater: (relief ? 100 : -100) - city.getResources().freshWater });
+    city.tick();
+  }
+  expect(city.getDay()).toBe(16);
+  const points = city.getCheckpoints();
+  expect(points.map(p => p.day)).toEqual([16, 11, 1]);
+  expect(points[0].waterRepairDays).toBeGreaterThan(0);
+  expect(points[2]).toMatchObject({ id: healthy.id, waterRepairDays: null, heatRepairDays: null });
+  city.adjustReactorTemp(105);
+  city.tick();
+  expect(city.isGameOver()).toBe(true);
+  const lastHistory = items.get(historyKey);
+  expect(city.save()).toBe(false);
+  city.tick();
+  expect(items.get(historyKey)).toBe(lastHistory);
+  expect(items.get(manualKey)).toBe(manual);
+  expect(city.loadCheckpoint(healthy.id)).toBe(true);
+  expect(city.getDay()).toBe(1);
+  expect(city.getWaterRepairDays()).toBeNull();
+  expect(city.isGameOver()).toBe(false);
+});
+
+test('a damaged checkpoint is skipped without applying its state or invalidating its older siblings', () => {
+  const city = newCity();
+  advance(city, 11);
+  const invalidId = city.getCheckpoints()[0].id;
+  const history = JSON.parse(items.get(historyKey)!);
+  history.entries[0].city.weather = { daysSinceLastEvent: 0, activeEvents: [{ id: 'missing', remainingDays: 2 }] };
+  items.set(historyKey, JSON.stringify(history));
+  expect(listSavePoints().map(p => p.day)).toEqual([6, 1]);
+  const reopened = new GameState();
+  expect(reopened.loadCheckpoint(invalidId)).toBe(false);
+  expect(reopened.getDay()).toBe(1);
+  expect(reopened.loadCheckpoint()).toBe(true);
+  expect(reopened.getDay()).toBe(6);
+  expect(reopened.getBuildings()).toHaveLength(STARTER_DISTRICT.length);
+});
+
+test('failed writes retain the last saved checkpoints and automatic writes recover when space returns', () => {
+  const city = newCity();
+  advance(city, 6);
+  expect(city.save()).toBe(true);
+  const manual = items.get(manualKey);
+  const lastHistory = items.get(historyKey);
+  const onError = mock();
+  city.on('checkpointError', onError);
+  blockedWrites = true;
+  advance(city, 16);
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(city.save()).toBe(false);
+  expect(items.get(historyKey)).toBe(lastHistory);
+  expect(items.get(manualKey)).toBe(manual);
+  blockedWrites = false;
+  advance(city, 21);
+  expect(city.getCheckpoints().map(p => p.day)).toEqual([21, 6, 1]);
+  blockedWrites = true;
+  advance(city, 26);
+  expect(onError).toHaveBeenCalledTimes(2);
+  expect(city.getCheckpoints()[0].day).toBe(21);
+});
+
+test('a manual save from before checkpoints starts its own history and the original stays readable', () => {
+  const original = newCity();
+  advance(original, 9);
+  expect(original.save()).toBe(true);
+  const legacy = JSON.parse(items.get(manualKey)!);
+  delete legacy.cityId;
+  delete legacy.savedAt;
+  items.clear();
+  const raw = JSON.stringify(legacy);
+  items.set(manualKey, raw);
+
+  expect(getResumePoint()).toMatchObject({ day: 9, source: 'manual', savedAt: 0 });
+  const reboot = new GameState();
+  expect(reboot.resumeLatest()).toBe(true);
+  expect(reboot.getDay()).toBe(9);
+  advance(reboot, 11);
+  expect(reboot.getCheckpoints()[0].day).toBe(11);
+  expect(items.get(manualKey)).toBe(raw);
+});
+
+test('a failed first write for a new city leaves the previous city recoverable', () => {
+  const original = newCity();
+  advance(original, 6);
+  const previous = items.get(historyKey);
+  blockedWrites = true;
+  const replacement = newCity();
+  expect(items.get(historyKey)).toBe(previous);
+  expect(getResumePoint()).toMatchObject({ source: 'checkpoint', day: 6 });
+  blockedWrites = false;
+  advance(replacement, 6);
+  expect(items.get(historyKey)).not.toBe(previous);
+  expect(replacement.getCheckpoints().map(point => point.day)).toEqual([6]);
+});
+
+test('a live reactor can recover from a SCRAM after day-advance, including after a checkpoint restore', () => {
+  const city = newCity();
+  city.placeBuilding('pump', 38, 7);
+  city.placeBuilding('distiller', 40, 9);
+  advance(city, 5);
+  city.adjustReactorTemp(85.7 - city.getReactorState().temperature);
+  city.on('dayAdvance', day => {
+    if (day === 6) city.adjustReactorTemp(15);
+  });
+  city.tick();
+  expect(city.getReactorState().temperature).toBeGreaterThanOrEqual(100);
+  expect(city.isGameOver()).toBe(false);
+  const checkpoint = city.getCheckpoints()[0];
+  expect(checkpoint.day).toBe(6);
+  expect(city.save()).toBe(true);
+  expect(city.loadCheckpoint(checkpoint.id)).toBe(true);
+  city.tick();
+  expect(city.getReactorState().temperature).toBeLessThan(100);
+  expect(city.isGameOver()).toBe(false);
+});
+
+test('selecting a stale manual save does not open a different snapshot of the same day', () => {
+  const city = newCity();
+  expect(city.save()).toBe(true);
+  const manual = listSavePoints().find(point => point.source === 'manual')!;
+  const saved = JSON.parse(items.get(manualKey)!);
+  saved.resources.population++;
+  items.set(manualKey, JSON.stringify(saved));
+  expect(city.loadSavePoint(manual)).toBe(false);
+  expect(city.getResources().population).toBe(manual.population);
+});

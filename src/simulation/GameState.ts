@@ -28,26 +28,33 @@ import {
   CIVIC_SAVINGS,
   WATERFRONT_EXPANSION,
   FIELD_HOUSING,
-  FIELD_RETURN_DELAY,
+  fieldPhaseOn, overlapsSite,
   type FieldSeason,
   type DistrictOrder,
   type CivicProject,
   type CivicProjectKind
 } from './DistrictPlan';
+import { isCitySave, type CitySave } from './CitySaveFormat';
+import {
+  CHECKPOINT_INTERVAL, checkpointPoints, deleteManualSave, manualFingerprint, newSaveId, readHistory, readManualSave,
+  resumeCandidates, withCheckpoint, writeHistory, writeManualSave, type CheckpointHistory, type SavePoint
+} from './CitySaves';
+import { seasonOn, seasonIndex, SEASON_LENGTH, SEASON_HEAT_MULTIPLIER, HEAT_REPAIR_DAYS, WATER_REPAIR_DAYS, type Season } from './CityCalendar';
+export { SEASONS, SEASON_LENGTH, SEASON_HEAT_MULTIPLIER, HEAT_REPAIR_DAYS, WATER_REPAIR_DAYS, type Season } from './CityCalendar';
 import { CityJournal, type ActionDetails, type CityAction } from './CityJournal';
 import {
   ABAY_MORALE_BONUS, MAEK_CREW_DAYS, isPassengerRoute,
   type PassengerRoute, type PassengerStop, type PassengerDestination
 } from './PassengerRoute';
 import {
-  HARBOR_CARGO, HARBOR_TRAVEL_DAYS, HARBOR_UNLOCK_ORDERS, harborArrivalDay, isHarborRun,
+  HARBOR_CARGO, HARBOR_TRAVEL_DAYS, HARBOR_UNLOCK_ORDERS, harborArrivalDay, harborOffersOn,
   type HarborCargo, type HarborRun
 } from './HarborRun';
 import { RETROFIT_HEAT_SAVINGS, RETROFIT_POWER_COST, RETROFIT_UNLOCK_ORDERS } from './HousingRetrofit';
 import {
   BOULEVARD_ROW, INLAND_NEW_RESIDENTS, INLAND_WORKS_GRANT, STREET_HOME_DISCOUNT,
   STREET_POWER_COST, STREET_TARGET, STREET_UNLOCK_ORDERS, StreetNetwork,
-  isStreetGround, isStreetLayout, streetKey
+  isStreetGround
 } from './StreetNetwork';
 import type { GridPosition } from '../grid/GridCoords';
 import { getCoastlineZ, getTileTypeAt } from '../grid/TileTypes';
@@ -57,27 +64,20 @@ import { isProducer } from '../config/ResourceFlow';
 // Maximum tiles from coastline where pumps can be placed
 const MAX_PUMP_DISTANCE_FROM_COAST = 2;
 
-// Minimum spacing between buildings (in tiles) - prevents cramped placement
-const MIN_BUILDING_SPACING = 1;
-
-function overlapsSite(site: { gridX: number; gridZ: number }, x: number, z: number): boolean {
-  return (
-    Math.abs(site.gridX - x) <= MIN_BUILDING_SPACING &&
-    Math.abs(site.gridZ - z) <= MIN_BUILDING_SPACING
-  );
-}
-
 // ============================================
 // Event System Types
 // ============================================
 
 export type GameEventType =
   | 'cityLoaded'
+  | 'checkpointChange'
+  | 'checkpointError'
   | 'resourceChange'
   | 'resourceTrend'
   | 'buildingPlaced'
   | 'buildingRemoved'
   | 'housingRetrofit'
+  | 'homeSettled'
   | 'streetsChange'
   | 'inlandQuarterOpened'
   | 'gameOver'
@@ -97,30 +97,6 @@ export type GameEventType =
 
 export type GameEventCallback = (data: unknown) => void;
 
-export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
-
-export const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
-export const SEASON_HEAT_MULTIPLIER: Record<Season, number> = {
-  spring: 1.0,
-  summer: 0.5,
-  autumn: 1.2,
-  winter: 2.0
-};
-export const SEASON_LENGTH = 30;
-
-function seasonOn(day: number): Season {
-  return SEASONS[seasonIndex(day) % SEASONS.length];
-}
-
-function seasonIndex(day: number): number {
-  return Math.floor((day - 1) / SEASON_LENGTH);
-}
-
-function harborOffersOn(day: number): readonly HarborCargo[] {
-  const season = seasonOn(day);
-  return ['batteries', season === 'autumn' || season === 'winter' ? 'fuel' : 'water'];
-}
-
 function remainingRepairDays(
   missed: boolean,
   remaining: number | null,
@@ -139,6 +115,23 @@ export interface ResourceTrend {
   happiness: number;
 }
 
+export type HeatBudgetStatus = 'steady' | 'drawing' | 'urgent' | 'unserved' | 'repair';
+
+export interface HeatBudget {
+  reserve: number;
+  reactorHeat: number;
+  stationHeat: number;
+  production: number;
+  homeDemand: number;
+  distillerDemand: number;
+  demand: number;
+  margin: number;
+  /** Full deliveries the reserve can cover at today's net draw. */
+  daysOfCover: number | null;
+  unheatedHomes: number;
+  status: HeatBudgetStatus;
+}
+
 export type ConnectionChecker = (building: Building) => {
   isFullyOperational: boolean;
   hasHeat?: boolean;
@@ -154,157 +147,12 @@ export interface EventModifiers {
 
 export const RESERVE_POWER_COST = 60;
 export const RESERVE_CREW_DAYS = 10;
-export const WATER_REPAIR_DAYS = 7;
-export const HEAT_REPAIR_DAYS = 5;
 export const RESERVE_SUPPLIES = { freshWater: 50, heat: 75 };
 export type ReserveSupply = keyof typeof RESERVE_SUPPLIES;
 
 interface WeatherPersistence {
   save: () => unknown;
   restore: (snapshot: unknown) => boolean;
-}
-
-interface CitySave {
-  resources: Resources;
-  reactor: ReactorState;
-  buildings: Building[];
-  day: number;
-  buildingIdCounter?: number;
-  completedOrders?: number;
-  nextDispatchDay?: number;
-  passengerRoute?: PassengerRoute | null;
-  passengerDestinationLockedUntil?: number | null;
-  harborRun?: HarborRun | null;
-  waterRepairDays?: number | null;
-  heatRepairDays?: number | null;
-  weather?: unknown;
-  actions?: unknown;
-  civicProject?: CivicProject | null;
-  districtEstablished?: boolean;
-  inlandHomeConnected?: boolean;
-  streets?: GridPosition[];
-  inlandQuarterOpened?: boolean;
-  fieldSeason?: FieldSeason | null;
-}
-
-function isCitySave(value: unknown): value is CitySave {
-  const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
-  const whole = (v: unknown): v is number =>
-    typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-  if (!record(value) || !record(value.resources) || !record(value.reactor)) return false;
-  const {
-    resources,
-    reactor,
-    buildings,
-    day,
-    completedOrders,
-    buildingIdCounter,
-    nextDispatchDay,
-    waterRepairDays,
-    heatRepairDays
-  } = value;
-  if (
-    !whole(day) ||
-    day < 1 ||
-    !Number.isFinite(reactor.temperature) ||
-    typeof reactor.coolingActive !== 'boolean'
-  )
-    return false;
-  if (!Object.keys(STARTING_RESOURCES).every((key) => Number.isFinite(resources[key])))
-    return false;
-  if (
-    completedOrders !== undefined &&
-    (!whole(completedOrders) || completedOrders > DISTRICT_ORDERS.length)
-  )
-    return false;
-  if (buildingIdCounter !== undefined && !whole(buildingIdCounter)) return false;
-  if (nextDispatchDay !== undefined && !whole(nextDispatchDay)) return false;
-  if (value.passengerRoute != null &&
-    (!completedOrders || !isPassengerRoute(value.passengerRoute))) return false;
-  const run = value.harborRun;
-  if (run != null && (
-    (completedOrders ?? 0) < HARBOR_UNLOCK_ORDERS ||
-    !isHarborRun(run, day) ||
-    !harborOffersOn(run.departureDay).includes(run.cargo)
-  )) return false;
-  const lockedUntil = value.passengerDestinationLockedUntil;
-  if (lockedUntil != null &&
-    (!whole(lockedUntil) || lockedUntil <= day || lockedUntil !== nextDispatchDay ||
-      value.passengerRoute?.destination !== 'maek')) return false;
-  if (
-    waterRepairDays != null &&
-    (!whole(waterRepairDays) || waterRepairDays < 1 || waterRepairDays > WATER_REPAIR_DAYS)
-  )
-    return false;
-  if (
-    heatRepairDays != null &&
-    (!whole(heatRepairDays) ||
-      heatRepairDays < 1 ||
-      heatRepairDays > HEAT_REPAIR_DAYS ||
-      seasonOn(day) !== 'winter')
-  )
-    return false;
-  if (!Array.isArray(buildings) || buildings.length > GRID_SIZE * GRID_SIZE) return false;
-  const ids = new Set<string>();
-  const lots = new Set<number>();
-  for (const building of buildings) {
-    if (!record(building)) return false;
-    const { id, type, gridX, gridZ, weatherproofed } = building;
-    if (typeof id !== 'string' || !id || ids.has(id)) return false;
-    const suffix = /^building_(\d+)$/.exec(id)?.[1];
-    if (suffix && !Number.isSafeInteger(Number(suffix) + 1)) return false;
-    if (typeof type !== 'string' || !Object.hasOwn(BUILDING_COSTS, type)) return false;
-    if (weatherproofed !== undefined && (type !== 'microrayon' || weatherproofed !== true)) return false;
-    if (!whole(gridX) || !whole(gridZ) || gridX >= GRID_SIZE || gridZ >= GRID_SIZE) return false;
-    const lot = gridX + gridZ * GRID_SIZE;
-    if (lots.has(lot)) return false;
-    ids.add(id);
-    lots.add(lot);
-  }
-  const project = value.civicProject;
-  if (project !== undefined && project !== null) {
-    if (
-      !record(project) ||
-      typeof project.kind !== 'string' ||
-      !Object.hasOwn(CIVIC_PROJECTS, project.kind)
-    )
-      return false;
-    const { gridX, gridZ } = project;
-    if (!whole(gridX) || !whole(gridZ) || gridX >= GRID_SIZE || gridZ >= GRID_SIZE) return false;
-    if (completedOrders !== DISTRICT_ORDERS.length || getTileTypeAt(gridX, gridZ) === 'sea')
-      return false;
-    if (buildings.some((b) => overlapsSite(b, gridX, gridZ))) return false;
-    lots.add(streetKey(gridX, gridZ));
-  }
-  if (value.streets !== undefined && (!isStreetLayout(value.streets, lots) ||
-    (value.streets.length > 0 && (completedOrders ?? 0) < STREET_UNLOCK_ORDERS))) return false;
-  if (value.inlandQuarterOpened !== undefined &&
-    (typeof value.inlandQuarterOpened !== 'boolean' ||
-      (value.inlandQuarterOpened && (completedOrders ?? 0) < STREET_UNLOCK_ORDERS))) return false;
-  if (value.districtEstablished !== undefined && typeof value.districtEstablished !== 'boolean')
-    return false;
-  if (value.inlandHomeConnected !== undefined && typeof value.inlandHomeConnected !== 'boolean')
-    return false;
-  if (value.districtEstablished && !project) return false;
-  const field = value.fieldSeason;
-  if (field != null) {
-    if (!value.districtEstablished || !record(field)) return false;
-    if (field.phase !== 'housing') {
-      const { completionDay, sentCrew } = field;
-      if (!whole(completionDay) || completionDay < 1 || typeof sentCrew !== 'boolean') return false;
-      if (field.phase !== fieldPhaseOn(day, completionDay)) return false;
-      if (
-        field.phase === 'trial' && sentCrew &&
-        (!whole(nextDispatchDay) || nextDispatchDay < completionDay)
-      ) return false;
-    }
-  }
-  return true;
-}
-
-function fieldPhaseOn(day: number, completionDay: number): 'trial' | 'tower' | 'returned' {
-  if (day < completionDay) return 'trial';
-  return day < completionDay + FIELD_RETURN_DELAY ? 'tower' : 'returned';
 }
 
 export class GameState {
@@ -329,6 +177,11 @@ export class GameState {
   private fieldSeason: FieldSeason | null = null;
   private weatherPersistence?: WeatherPersistence;
   private readonly journal = new CityJournal();
+  private cityId = newSaveId();
+  private history: CheckpointHistory | null = null;
+  private historyRaw: string | null | undefined;
+  private checkpointFailed = false;
+  private lastSaveTime = 0;
   private gameOver: boolean = false;
   private gameOverReason?: GameOverReason;
   private buildingIdCounter: number = 0;
@@ -551,14 +404,45 @@ export class GameState {
   }
 
   public hasUnheatedResidents(): boolean {
-    // Residents can share heated flats. An empty block off the network can wait.
     const homes = this.buildings.filter((building) => building.type === 'microrayon');
     const heatedHomes = homes.filter((home) => this.connectionChecker?.(home).hasHeat !== false);
-    const occupiedHomes = Math.min(
-      homes.length,
-      Math.ceil(this.resources.population / HOUSING_CAPACITY_PER_MICRORAYON)
-    );
-    return heatedHomes.length < occupiedHomes;
+    return this.unheatedOccupiedHomes(homes.length, heatedHomes.length) > 0;
+  }
+
+  private unheatedOccupiedHomes(totalHomes: number, heatedHomes: number): number {
+    // Residents can share heated flats. An empty block off the network can wait.
+    const occupied = Math.min(totalHomes, Math.ceil(this.resources.population / HOUSING_CAPACITY_PER_MICRORAYON));
+    return Math.max(0, occupied - heatedHomes);
+  }
+
+  public getHeatBudget(): HeatBudget {
+    // Run the same producer and consumer steps as the next delivery, on a private
+    // copy of the stock. This sees weather as soon as it changes, even with full storage.
+    const { heatChange, totalHomes, heatedHomes } = this.processBuildings({ ...this.resources });
+    const reactorHeat = heatChange.reactor;
+    const stationHeat = heatChange.thermal_plant;
+    const production = reactorHeat + stationHeat;
+    const homeDemand = Math.abs(heatChange.microrayon);
+    const distillerDemand = Math.abs(heatChange.distiller);
+    const demand = homeDemand + distillerDemand;
+    const margin = production - demand;
+    const reserve = this.resources.heat;
+    const daysOfCover = margin < 0 ? Math.floor(Math.max(0, reserve) / -margin) : null;
+    const unheatedHomes = this.unheatedOccupiedHomes(totalHomes, heatedHomes);
+    // The last tick of winter clears a newly opened repair window at the spring
+    // boundary. A repair already in progress can still expire on that tick.
+    const winterChecksLeft = SEASON_LENGTH - 1 - (this.day - 1) % SEASON_LENGTH;
+    let status: HeatBudgetStatus = 'steady';
+    if (this.heatRepairDays !== null) {
+      status = 'repair';
+    } else if (this.getSeason() === 'winter' && winterChecksLeft > 0 && totalHomes > 0 && this.resources.population > 0) {
+      if (unheatedHomes > 0) status = 'unserved';
+      else if (daysOfCover !== null && daysOfCover < winterChecksLeft) {
+        status = daysOfCover <= 2 ? 'urgent' : 'drawing';
+      }
+    }
+    return { reserve, reactorHeat, stationHeat, production, homeDemand, distillerDemand, demand,
+      margin, daysOfCover, unheatedHomes, status };
   }
 
   public canDispatchSupply(resource: ReserveSupply): boolean {
@@ -794,6 +678,14 @@ export class GameState {
     return this.buildings.filter(
       (building) => building.type === type && this.connectionChecker?.(building).isFullyOperational
     ).length;
+  }
+
+  private settleSuppliedHomes(animate = true): void {
+    for (const home of this.buildings) {
+      if (home.type !== 'microrayon' || home.settled || !this.connectionChecker?.(home).isFullyOperational) continue;
+      home.settled = true;
+      this.emit('homeSettled', { home, animate });
+    }
   }
 
   private advanceOrders(grantRewards = true): void {
@@ -1037,6 +929,7 @@ export class GameState {
 
     this.buildings.push(building);
     this.emit('buildingPlaced', building);
+    this.settleSuppliedHomes();
     this.checkInlandHome();
     this.advanceOrders();
     this.checkInlandQuarter();
@@ -1052,6 +945,7 @@ export class GameState {
 
     const [removed] = this.buildings.splice(index, 1);
     this.emit('buildingRemoved', removed);
+    this.settleSuppliedHomes();
     this.checkInlandHome();
     this.checkInlandQuarter();
     this.emit('resourceChange', this.resources);
@@ -1072,7 +966,7 @@ export class GameState {
     this.previousResources = { ...this.resources };
     const prevSeason = this.getSeason();
 
-    const runningDistillers = this.processBuildings();
+    const { runningDistillers } = this.processBuildings(this.resources);
     this.processMaintenanceCosts();
     this.processPopulation();
     this.processReactor(runningDistillers);
@@ -1115,6 +1009,7 @@ export class GameState {
         this.recordAction('shortage', 'heat');
         this.emit('heatShortage');
       }
+      if (this.history && (this.day - 1) % CHECKPOINT_INTERVAL === 0) this.captureCheckpoint();
     }
   }
 
@@ -1169,7 +1064,7 @@ export class GameState {
     }
   }
 
-  private processBuildings(): number {
+  private processBuildings(stock: Resources) {
     // Supply power and heat before the pumps, desalination plants and homes draw on them.
     const buildingCounts: Record<BuildingType, number> = {
       reactor: 0,
@@ -1179,8 +1074,10 @@ export class GameState {
       microrayon: 0,
       water_tank: 0
     };
+    const heatChange = { ...buildingCounts };
 
     let connectedMicrorayons = 0;
+    let heatedHomes = 0;
     let weatherproofedMicrorayons = 0;
     let disconnectedMicrorayons = 0;
 
@@ -1192,7 +1089,9 @@ export class GameState {
         }
       } else if (building.type === 'microrayon') {
         // Microrayons need connection to distiller for happiness
-        if (this.connectionChecker && this.connectionChecker(building).isFullyOperational) {
+        const supply = this.connectionChecker?.(building);
+        if (supply?.hasHeat !== false) heatedHomes++;
+        if (supply?.isFullyOperational) {
           connectedMicrorayons++;
           if (building.weatherproofed) weatherproofedMicrorayons++;
           buildingCounts[building.type]++;
@@ -1217,10 +1116,12 @@ export class GameState {
     const populationPenalty = this.getPopulationEfficiencyPenalty();
 
     let runningDistillers = 0;
-    for (const [type, count] of Object.entries(buildingCounts)) {
+    for (const type of Object.keys(buildingCounts) as BuildingType[]) {
+      const count = buildingCounts[type];
       if (count === 0) continue;
 
-      const production = BUILDING_PRODUCTION[type as BuildingType];
+      const heatBefore = stock.heat;
+      const production = BUILDING_PRODUCTION[type];
       const inputs = Object.entries(production.consumes) as [keyof Resources, number][];
       let running = count;
       // Plants share the available inputs. Homes still draw their full daily demand.
@@ -1228,7 +1129,7 @@ export class GameState {
         for (const [resource, baseAmount] of inputs) {
           const perPlant = resource === 'heat' ? baseAmount * totalHeatMultiplier : baseAmount;
           if (perPlant === 0) continue;
-          const available = Math.max(0, Math.floor(this.resources[resource]));
+          const available = Math.max(0, Math.floor(stock[resource]));
           running = Math.min(running, Math.floor(available / perPlant));
         }
       }
@@ -1247,7 +1148,7 @@ export class GameState {
           }
           amount = Math.ceil(amount * populationPenalty);
         }
-        this.resources[resource] -= amount;
+        stock[resource] -= amount;
       }
 
       for (const [resource, amount] of Object.entries(production.produces)) {
@@ -1263,8 +1164,9 @@ export class GameState {
         if (type === 'distiller' && resource === 'freshWater') {
           produced = Math.floor(produced * (eventModifiers.waterMultiplier ?? 1));
         }
-        this.resources[resource as keyof Resources] += produced;
+        stock[resource as keyof Resources] += produced;
       }
+      heatChange[type] = stock.heat - heatBefore;
     }
 
     // Handle microrayon happiness separately based on connection status
@@ -1272,11 +1174,11 @@ export class GameState {
     const happinessGain = connectedMicrorayons * 1;
     const happinessLoss = disconnectedMicrorayons * 2;
     const eveningBus = this.passengerRoute?.destination === 'abay' ? ABAY_MORALE_BONUS : 0;
-    this.resources.happiness += happinessGain - happinessLoss + eventModifiers.happinessBonus + eveningBus;
+    stock.happiness += happinessGain - happinessLoss + eventModifiers.happinessBonus + eveningBus;
 
     // Clamp happiness to 0-100 range
-    this.resources.happiness = Math.max(0, Math.min(100, this.resources.happiness));
-    return runningDistillers;
+    stock.happiness = Math.max(0, Math.min(100, stock.happiness));
+    return { runningDistillers, heatChange, heatedHomes, totalHomes: connectedMicrorayons + disconnectedMicrorayons };
   }
 
   private processReactor(runningDistillers: number): void {
@@ -1352,6 +1254,11 @@ export class GameState {
   // ============================================
 
   public reset(): void {
+    this.cityId = newSaveId();
+    this.history = null;
+    this.historyRaw = undefined;
+    this.checkpointFailed = false;
+    this.lastSaveTime = 0;
     this.resources = { ...STARTING_RESOURCES };
     this.previousResources = { ...STARTING_RESOURCES };
     this.resourceTrend = {
@@ -1403,8 +1310,8 @@ export class GameState {
     return {
       resources: { ...this.resources },
       reactor: { ...this.reactor },
-      buildings: this.buildings.map(({ id, type, gridX, gridZ, weatherproofed }) => ({
-        id, type, gridX, gridZ, weatherproofed
+      buildings: this.buildings.map(({ id, type, gridX, gridZ, weatherproofed, settled }) => ({
+        id, type, gridX, gridZ, weatherproofed, settled
       })),
       day: this.day,
       completedOrders: this.completedOrders,
@@ -1448,24 +1355,139 @@ export class GameState {
     };
   }
 
+  private snapshotForStorage(): CitySave | null {
+    if (this.gameOver) return null;
+    const snapshot = {
+      ...this.citySnapshot(), cityId: this.cityId, savedAt: this.nextSaveTime(), actions: this.journal.snapshot()
+    };
+    return isCitySave(snapshot) ? snapshot : null;
+  }
+
+  private nextSaveTime(): number {
+    this.lastSaveTime = Math.max(Date.now(), this.lastSaveTime + 1);
+    return this.lastSaveTime;
+  }
+
   public save(): boolean {
-    if (this.waterRepairDays === 0 || this.heatRepairDays === 0) return false;
     try {
-      const saveData = { ...this.citySnapshot(), actions: this.journal.snapshot() };
-      localStorage.setItem('aktau-save', JSON.stringify(saveData));
+      const snapshot = this.snapshotForStorage();
+      if (!snapshot) return false;
+      writeManualSave(snapshot);
       return true;
     } catch {
       return false;
     }
   }
 
-  public load(): boolean {
-    try {
-      const saved = localStorage.getItem('aktau-save');
-      if (!saved) return false;
+  private reportCheckpointFailure(): false {
+    const firstFailure = !this.checkpointFailed;
+    this.checkpointFailed = true;
+    if (firstFailure) this.emit('checkpointError');
+    return false;
+  }
 
-      const data: unknown = JSON.parse(saved);
-      if (!isCitySave(data)) return false;
+  public hasCheckpointError(): boolean {
+    return this.checkpointFailed;
+  }
+
+  private persistHistory(next: CheckpointHistory): boolean {
+    try {
+      if (this.historyRaw === undefined) this.historyRaw = readHistory().raw;
+      const written = writeHistory(next, this.historyRaw);
+      if (written === null) return this.reportCheckpointFailure();
+      this.history = next;
+      this.historyRaw = written;
+      this.checkpointFailed = false;
+      this.emit('checkpointChange');
+      return true;
+    } catch { return this.reportCheckpointFailure(); }
+  }
+
+  private captureCheckpoint(): boolean {
+    if (!this.history) return false;
+    try {
+      const city = this.snapshotForStorage();
+      if (!city) return this.gameOver ? false : this.reportCheckpointFailure();
+      return this.persistHistory({
+        cityId: this.cityId, updatedAt: city.savedAt!, entries: withCheckpoint(this.history.entries, city)
+      });
+    } catch { return this.reportCheckpointFailure(); }
+  }
+
+  // Called after the new waterfront is fully built. Looking at the title or resetting a
+  // simulation object leaves the last city and the player's manual save untouched.
+  public beginCheckpointHistory(): boolean {
+    if (this.gameOver || this.history) return false;
+    this.history = { cityId: this.cityId, updatedAt: 0, entries: [] };
+    return this.captureCheckpoint();
+  }
+
+  public getCheckpoints(): SavePoint[] {
+    try {
+      const { history } = readHistory();
+      const points = checkpointPoints(history);
+      if (!this.history) return points;
+      if (history?.cityId !== this.cityId) return [];
+      // If the rewind was successful but persisting it failed, offer only checkpoints
+      // from the chosen branch that are still present on disk.
+      const kept = new Set(this.history.entries.map(entry => entry.id));
+      return points.filter(point => kept.has(point.id));
+    } catch { return []; }
+  }
+
+  public resumeLatest(): boolean {
+    return resumeCandidates().some(point => this.loadSavePoint(point));
+  }
+
+  public loadSavePoint(point: SavePoint): boolean {
+    if (point.source === 'checkpoint') return this.loadCheckpoint(point.id);
+    const saved = readManualSave();
+    return !!saved && saved.day === point.day && (saved.savedAt ?? 0) === point.savedAt &&
+      manualFingerprint(saved) === point.manualFingerprint && this.restoreManualSave(saved);
+  }
+
+  public load(): boolean {
+    const saved = readManualSave();
+    return !!saved && this.restoreManualSave(saved);
+  }
+
+  private restoreManualSave(saved: CitySave): boolean {
+    if (!this.restoreCity(saved)) return false;
+    this.cityId = saved.cityId ?? newSaveId();
+    this.lastSaveTime = Math.max(this.lastSaveTime, saved.savedAt ?? 0);
+    this.history = { cityId: this.cityId, updatedAt: 0, entries: [] };
+    this.historyRaw = undefined;
+    try {
+      const { raw, history } = readHistory();
+      this.historyRaw = raw;
+      if (history?.cityId === this.cityId) this.history.entries = history.entries.filter(e => e.city.day < saved.day);
+      // Don't replace unrecognizable history merely by opening a manual save.
+      if (raw !== null && !history) return true;
+      this.captureCheckpoint();
+    } catch { this.reportCheckpointFailure(); }
+    return true;
+  }
+
+  public loadCheckpoint(id?: string): boolean {
+    try {
+      const { raw, history } = readHistory();
+      if (!history) return false;
+      for (const [index, entry] of history.entries.entries()) {
+        if (id !== undefined && entry.id !== id) continue;
+        if (!this.restoreCity(structuredClone(entry.city))) continue;
+        this.cityId = history.cityId;
+        this.historyRaw = raw;
+        this.lastSaveTime = Math.max(this.lastSaveTime, history.updatedAt);
+        this.history = { ...history, entries: history.entries.slice(index) };
+        this.persistHistory({ ...this.history, updatedAt: this.nextSaveTime() });
+        return true;
+      }
+    } catch { return false; }
+    return false;
+  }
+
+  private restoreCity(data: CitySave): boolean {
+    try {
       if (this.weatherPersistence && !this.weatherPersistence.restore(data.weather)) return false;
 
       this.resources = data.resources;
@@ -1511,13 +1533,15 @@ export class GameState {
           type: b.type,
           gridX: b.gridX,
           gridZ: b.gridZ,
-          weatherproofed: b.weatherproofed
+          weatherproofed: b.weatherproofed,
+          settled: b.settled
         };
         this.buildings.push(building);
         this.emit('buildingPlaced', building);
       }
 
       // Legacy cities keep their saved balances while receiving credit for existing infrastructure.
+      this.settleSuppliedHomes(false);
       this.checkInlandHome();
       this.advanceOrders(data.completedOrders !== undefined);
       this.emit('civicProjectChange', this.civicProject);
@@ -1542,11 +1566,11 @@ export class GameState {
   }
 
   public hasSave(): boolean {
-    return localStorage.getItem('aktau-save') !== null;
+    return readManualSave() !== null;
   }
 
   public deleteSave(): void {
-    localStorage.removeItem('aktau-save');
+    deleteManualSave();
   }
 }
 

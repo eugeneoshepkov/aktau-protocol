@@ -38,7 +38,7 @@ import { HARBOR_TRAVEL_DAYS, HARBOR_UNLOCK_ORDERS, harborArrivalDay } from '../s
 import { tickSystem } from '../simulation/TickSystem';
 import { seasonalCoast, snowOnRoofs } from '../engine/Seasons';
 import { GRID_SIZE } from '../types';
-import type { Building, TileType } from '../types';
+import type { TileType } from '../types';
 
 class DecorManagerClass {
   private tileItems = new Map<number, Set<AbstractMesh>>();
@@ -51,11 +51,6 @@ class DecorManagerClass {
   private paths?: Mesh;
   private updateDusk?: (amount: number, dust: number) => void;
   private vegetation: { mesh: Mesh; positions: Float32Array; colors: Float32Array }[] = [];
-  private buildingPlaced = (data: unknown) => {
-    const { gridX, gridZ } = data as Building;
-    this.removeDecorationAt(gridX, gridZ);
-  };
-
   public initialize(scene: Scene, getTileAt: (x: number, z: number) => TileType | null): void {
     this.material = new StandardMaterial('port paint and stone', scene);
     this.material.specularColor = Color3.Black();
@@ -486,26 +481,32 @@ class DecorManagerClass {
     gameState.on('buildingRemoved', syncSavedStructures);
     // Load emits civicProjectChange after restoring all buildings, including in cities without a project.
     gameState.on('civicProjectChange', syncSavedStructures);
-    const coveredVerge = new Set<AbstractMesh>();
-    const syncStreetVerge = () => {
-      for (const mesh of coveredVerge) if (!mesh.isDisposed()) mesh.isVisible = true;
-      coveredVerge.clear();
+    let coveredDecor = new Set<AbstractMesh>();
+    const syncOccupiedDecor = () => {
+      const covered = new Set<AbstractMesh>();
+      for (const { gridX, gridZ } of gameState.getBuildings()) {
+        for (const item of this.tileItems.get(gridX + gridZ * GRID_SIZE) ?? []) covered.add(item);
+      }
       for (const { x, z } of gameState.getStreets()) {
         for (const item of this.tileItems.get(x + z * GRID_SIZE) ?? []) {
-          if (!streetClutter.has(item)) continue;
-          item.isVisible = false;
-          coveredVerge.add(item);
+          if (streetClutter.has(item)) covered.add(item);
         }
       }
+      // Some limestone outcrops span several lots. Keep them hidden until every lot is clear.
+      for (const item of coveredDecor) if (!covered.has(item)) item.isVisible = true;
+      for (const item of covered) if (!coveredDecor.has(item)) item.isVisible = false;
+      coveredDecor = covered;
     };
-    gameState.on('streetsChange', syncStreetVerge);
-    syncStreetVerge();
+    for (const event of ['buildingPlaced', 'buildingRemoved', 'streetsChange'] as const)
+      gameState.on(event, syncOccupiedDecor);
+    syncOccupiedDecor();
     dock.onDisposeObservable.addOnce(() => {
       gameState.setFixedSiteChecker(undefined);
       gameState.setFixedStreetChecker(undefined);
       gameState.off('buildingRemoved', syncSavedStructures);
       gameState.off('civicProjectChange', syncSavedStructures);
-      gameState.off('streetsChange', syncStreetVerge);
+      for (const event of ['buildingPlaced', 'buildingRemoved', 'streetsChange'] as const)
+        gameState.off(event, syncOccupiedDecor);
     });
 
     // Beyond the build boundary, the road continues past the existing Soviet town.
@@ -528,7 +529,6 @@ class DecorManagerClass {
       );
       shadowMap?.renderList?.push(block);
     }
-    gameState.on('buildingPlaced', this.buildingPlaced);
   }
 
   public setDusk(amount: number, dust = 0): void {
@@ -563,19 +563,9 @@ class DecorManagerClass {
     }
   }
 
-  public removeDecorationAt(gridX: number, gridZ: number): void {
-    const key = gridX + gridZ * GRID_SIZE;
-    const items = this.tileItems.get(key);
-    if (!items) return;
-    for (const mesh of items) {
-      if (this.meshes.delete(mesh)) mesh.dispose();
-    }
-    this.tileItems.delete(key);
-  }
-
   public hasDecorationAt(gridX: number, gridZ: number): boolean {
     const items = this.tileItems.get(gridX + gridZ * GRID_SIZE);
-    return items ? [...items].some((mesh) => !mesh.isDisposed()) : false;
+    return items ? [...items].some((mesh) => mesh.isVisible && mesh.isEnabled()) : false;
   }
 
   public setCivicFootprint(site: { gridX: number; gridZ: number } | null): void {
@@ -609,7 +599,6 @@ class DecorManagerClass {
 
   public dispose(): void {
     this.updateDusk = undefined;
-    gameState.off('buildingPlaced', this.buildingPlaced);
     for (const mesh of this.meshes) mesh.dispose();
     this.tileItems.clear();
     this.hiddenByCivicProject.clear();

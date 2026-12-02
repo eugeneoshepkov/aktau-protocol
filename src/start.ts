@@ -6,8 +6,8 @@ import { i18n } from './i18n';
 import { musicManager } from './managers/MusicManager';
 
 document.documentElement.lang = i18n.getLocale();
-new IntroScreen(async (resume, walk) => {
+new IntroScreen(async (resume, walk, selectedSave) => {
   void musicManager.prepareShore();
   const { initGame } = await import('./main');
-  await initGame(resume, walk);
+  return initGame(resume, walk, selectedSave);
 });

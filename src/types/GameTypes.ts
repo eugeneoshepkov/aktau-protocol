@@ -66,6 +66,7 @@ export interface Building {
   gridX: number;
   gridZ: number;
   weatherproofed?: true;
+  settled?: true;
   mesh?: Mesh;
 }
 

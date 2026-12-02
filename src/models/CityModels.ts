@@ -275,7 +275,31 @@ export function markKitchenWindow(pane: VertexData, id: number): void {
   for (let i = 3; i < colors.length; i += 4) colors[i] = (1 + id) / 64;
 }
 
-function housing(p: ModelParts, variant: number, weatherproofed: boolean) {
+function occupiedBalconies(p: ModelParts, variant: number, floors: number) {
+  const blanket = ['#d46845', '#368eaa', '#d99940'][variant];
+  for (const side of [-1, 1]) {
+    const z = side > 0 ? 0.28 : -0.41;
+    const y = 0.255 + (floors - 2) * 0.18;
+    // A striped blanket, a pale sheet and a smaller towel hang at different lengths.
+    p.tube([-0.64, y + 0.13, z], [-0.24, y + 0.13, z], 0.012, '#6d6c5a', 4);
+    p.box(-0.55, z, y - 0.036, 0.156, 0.015, 0.161, blanket);
+    p.box(-0.55, z + side * 0.009, y - 0.010, 0.156, 0.006, 0.022, '#ffe4ad');
+    p.box(-0.40, z, y - 0.014, 0.107, 0.014, 0.141, '#f8ead2');
+    p.box(-0.29, z, y + 0.050, 0.072, 0.014, 0.077, teal);
+  }
+  // Park a hooded pram by the stair door.
+  for (const x of [0.20, 0.30]) {
+    for (const z of [0.335, 0.457]) {
+      p.tube([x - 0.012, 0.14, z], [x + 0.012, 0.14, z], 0.059, navy, 8);
+    }
+  }
+  p.box(0.25, 0.396, 0.16, 0.11, 0.18, 0.067, '#c16b51');
+  p.box(0.25, 0.438, 0.227, 0.11, 0.096, 0.059, '#e1a56f');
+  for (const x of [0.202, 0.298]) p.tube([x, 0.20, 0.335], [x, 0.262, 0.29], 0.012, navy, 5);
+  p.tube([0.202, 0.262, 0.29], [0.298, 0.262, 0.29], 0.016, navy, 5);
+}
+
+function housing(p: ModelParts, variant: number, weatherproofed: boolean, settled: boolean) {
   const floors = [5, 7, 4][variant];
   const wall = weatherproofed ? '#e5c494' : [limestone, '#e2c5a2', '#cbd0b9'][variant];
   const accent = weatherproofed ? '#a65736' : [teal, rust, '#507a85'][variant];
@@ -289,7 +313,8 @@ function housing(p: ModelParts, variant: number, weatherproofed: boolean) {
       const x = -0.55 + bay * 0.22;
       const pane =
         (bay * 7 + f * 3 + variant) % 8 === 0 ? '#c5aa78' : (bay + f) % 3 === 0 ? glass : navy;
-      markKitchenWindow(p.box(x, -0.1, y + 0.059, 0.138, 0.548, 0.086, pane), f * 6 + bay);
+      const id = settled && bay === 2 ? 48 + f : f * 6 + bay;
+      markKitchenWindow(p.box(x, -0.1, y + 0.059, 0.138, 0.548, 0.086, pane), id);
     }
     for (const x of [-0.44, 0.44]) {
       p.box(x, 0.202, y + 0.011, 0.36, 0.115, 0.029, white);
@@ -310,6 +335,9 @@ function housing(p: ModelParts, variant: number, weatherproofed: boolean) {
   }
   p.box(0, 0.25, 0.106, weatherproofed ? 0.36 : 0.2, 0.23, 0.19, glass);
   p.box(0, 0.25, 0.296, weatherproofed ? 0.43 : 0.28, 0.27, 0.034, accent);
+  p.box(0, -0.39, 0.106, 0.17, 0.08, 0.19, navy);
+  p.box(0, -0.41, 0.296, 0.24, 0.14, 0.024, white);
+  if (settled) occupiedBalconies(p, variant, floors);
   for (const x of [-0.53, 0.53]) {
     p.box(x, 0.37, 0.105, 0.26, 0.14, 0.055, concrete);
     p.cylinder(x, 0.37, 0.16, 0.17, 0.12, 0.12, '#768954', 8);
@@ -318,7 +346,7 @@ function housing(p: ModelParts, variant: number, weatherproofed: boolean) {
 
 const designs: Record<
   BuildingType | CivicProjectKind,
-  (parts: ModelParts, variant: number, weatherproofed: boolean) => void
+  (parts: ModelParts, variant: number, weatherproofed: boolean, settled: boolean) => void
 > = {
   reactor,
   pump,
@@ -360,6 +388,7 @@ export class CityModels {
     this.apartmentMaterial = apartments;
     apartments.specularColor.copyFrom(this.material.specularColor);
     apartments.AddUniform('dusk', 'float', null)
+      .AddUniform('litLandings', 'float', null)
       .AddAttribute('uv')
       .Vertex_Definitions(`
         #ifndef UV1
@@ -376,6 +405,10 @@ export class CityModels {
           // Thresholds past full dusk leave some households dark.
           float switchOn = 0.14 + 1.44 * fract(sin(household * 1.77) * 4027.3);
           kitchen = vec3(smoothstep(switchOn, switchOn + 0.024, dusk), fract(household * 0.381), uv.x);
+          if (color.a > 0.75) {
+            float landing = color.a * 64.0 - 48.0;
+            kitchen = vec3(smoothstep(landing - 0.35, landing, litLandings), 0.32, uv.x);
+          }
         }
         #endif
       `)
@@ -384,7 +417,11 @@ export class CityModels {
         lamplight *= mix(0.43, 1.0, smoothstep(0.014, 0.06, abs(kitchen.z - 0.35)));
         color.rgb = mix(color.rgb, lamplight, kitchen.x);
       `);
-    apartments.onBindObservable.add(() => apartments.getEffect()?.setFloat('dusk', this.dusk));
+    apartments.onBindObservable.add(mesh => {
+      const effect = apartments.getEffect();
+      effect?.setFloat('dusk', this.dusk);
+      effect?.setFloat('litLandings', mesh.metadata?.litLandings ?? 7);
+    });
   }
 
   setDusk(amount: number) {
@@ -397,13 +434,13 @@ export class CityModels {
     for (const template of this.templates.values()) snowOnRoofs(template, snowy);
   }
 
-  private getTemplate(type: BuildingType | CivicProjectKind, variant: number, weatherproofed = false): Mesh {
+  private getTemplate(type: BuildingType | CivicProjectKind, variant: number, weatherproofed = false, settled = false): Mesh {
     const style = type === 'microrayon' ? Math.abs(Math.floor(variant)) % 3 : 0;
-    const key = type + style + (weatherproofed ? '-weatherproofed' : '');
+    const key = type + style + (weatherproofed ? '-weatherproofed' : '') + (settled ? '-settled' : '');
     let template = this.templates.get(key);
     if (!template) {
       const parts = new ModelParts();
-      designs[type](parts, style, weatherproofed);
+      designs[type](parts, style, weatherproofed, settled);
       template = parts.finish('prototype-' + key, this.scene);
       template.material = type === 'microrayon' ? this.apartmentMaterial : this.material;
       snowOnRoofs(template, this.snowy);
@@ -425,8 +462,16 @@ export class CityModels {
     );
   }
 
-  create(type: BuildingType | CivicProjectKind, name: string, variant = 0, weatherproofed = false): Mesh {
-    const mesh = this.getTemplate(type, variant, weatherproofed).clone(name, null, true);
+  updateApartment(mesh: Mesh, variant: number, weatherproofed = false, settled = false): void {
+    const geometry = this.getTemplate('microrayon', variant, weatherproofed, settled).geometry!;
+    if (geometry === mesh.geometry) return;
+    // The occupied design adds indices. Rebuild the draw range when swapping shared geometry.
+    mesh.releaseSubMeshes();
+    geometry.applyToMesh(mesh);
+  }
+
+  create(type: BuildingType | CivicProjectKind, name: string, variant = 0, weatherproofed = false, settled = false): Mesh {
+    const mesh = this.getTemplate(type, variant, weatherproofed, settled).clone(name, null, true);
     mesh.setEnabled(true);
     mesh.receiveShadows = true;
     return mesh;

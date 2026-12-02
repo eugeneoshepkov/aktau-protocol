@@ -15,6 +15,7 @@ import { soundManager } from './SoundManager';
 import { BUILDING_COSTS, type Building, type BuildingType, type Resources } from '../types';
 import type { ParticleManager } from '../effects/ParticleManager';
 import { PlacementFlow } from '../effects/PlacementFlow';
+import { HomeMoveIn } from '../effects/HomeMoveIn';
 import type { PipeManager } from './PipeManager';
 import { t, td } from '../i18n';
 
@@ -26,6 +27,7 @@ export class BuildingManager {
   private particleManager: ParticleManager | null = null;
   private readonly pipes: PipeManager;
   private readonly placementFlow: PlacementFlow;
+  private moveIns?: HomeMoveIn;
   private models: CityModels;
   private meshes = new Map<string, Mesh>();
   private civicMesh: Mesh | null = null;
@@ -56,12 +58,17 @@ export class BuildingManager {
     gameState.on('buildingPlaced', this.handlePlacement);
     gameState.on('buildingRemoved', this.handleRemoval);
     gameState.on('housingRetrofit', this.handleRetrofit);
+    gameState.on('homeSettled', this.handleSettlement);
     gameState.on('civicProjectChange', this.syncCivicProject);
     this.syncCivicProject();
   }
 
   public setParticleManager(pm: ParticleManager): void {
     this.particleManager = pm;
+  }
+
+  public enableMoveIns(): void {
+    this.moveIns ??= new HomeMoveIn(this.scene);
   }
 
   private previewMaterial(state: PreviewState, color: string): StandardMaterial {
@@ -266,16 +273,29 @@ export class BuildingManager {
   };
 
   private handleRetrofit = (data: unknown): void => {
-    const building = data as Building;
-    this.removeBuildingMesh(building.id);
-    this.createBuildingMesh(building);
+    this.updateApartment(data as Building);
   };
+
+  private handleSettlement = (data: unknown): void => {
+    const { home, animate } = data as { home: Building; animate: boolean };
+    const mesh = this.updateApartment(home);
+    if (mesh && animate) this.moveIns?.play(mesh);
+  };
+
+  private updateApartment(building: Building): Mesh | undefined {
+    const mesh = this.meshes.get(building.id);
+    if (mesh) {
+      this.models.updateApartment(mesh, building.gridX * 5 + building.gridZ, building.weatherproofed, building.settled);
+      mesh.metadata.settled = building.settled;
+    }
+    return mesh;
+  }
 
   private createBuildingMesh(building: Building): void {
     const { type, gridX, gridZ } = building;
-    const mesh = this.models.create(type, 'building_' + building.id, gridX * 5 + gridZ, building.weatherproofed);
+    const mesh = this.models.create(type, 'building_' + building.id, gridX * 5 + gridZ, building.weatherproofed, building.settled);
     this.positionModel(mesh, type, gridX, gridZ);
-    mesh.metadata = { buildingId: building.id, gridX, gridZ };
+    mesh.metadata = { buildingId: building.id, gridX, gridZ, settled: building.settled };
     const shadowMap = this.scene.getLightByName('sunLight')?.getShadowGenerator()?.getShadowMap();
     shadowMap?.renderList?.push(mesh);
     this.meshes.set(building.id, mesh);
@@ -335,6 +355,7 @@ export class BuildingManager {
     gameState.off('buildingPlaced', this.handlePlacement);
     gameState.off('buildingRemoved', this.handleRemoval);
     gameState.off('housingRetrofit', this.handleRetrofit);
+    gameState.off('homeSettled', this.handleSettlement);
     gameState.off('civicProjectChange', this.syncCivicProject);
     this.civicMesh?.dispose();
     decorManager.setCivicFootprint(null);
@@ -342,6 +363,7 @@ export class BuildingManager {
     this.clearHighlights();
     for (const mesh of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
+    this.moveIns?.dispose();
     for (const material of Object.values(this.previewMaterials)) material.dispose();
   }
 }

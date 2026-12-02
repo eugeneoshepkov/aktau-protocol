@@ -23,6 +23,7 @@ import { feedbackManager } from './ui/FeedbackManager';
 import { TutorialManager } from './ui/TutorialManager';
 import { tickSystem } from './simulation/TickSystem';
 import { gameState } from './simulation/GameState';
+import type { SavePoint } from './simulation/CitySaves';
 import { eventSystem } from './simulation/EventSystem';
 import { FrostVignetteEffect } from './engine/PostProcess';
 import { ParticleManager } from './effects/ParticleManager';
@@ -37,7 +38,7 @@ import { TILE_SIZE } from './types';
 import { mountInlandStreets } from './models/InlandStreets';
 import { InlandExpansion } from './ui/InlandExpansion';
 
-export async function initGame(resume: boolean, walk = false): Promise<void> {
+export async function initGame(resume: boolean, walk = false, selectedSave?: SavePoint): Promise<boolean> {
   musicManager.initialize();
   soundManager.setMuted(musicManager.isMuted());
 
@@ -83,7 +84,7 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
   document.body.appendChild(shortcutsBtn);
 
   // Global keyboard shortcuts
-  window.addEventListener('keydown', (e) => {
+  const onGameKeyDown = (e: KeyboardEvent) => {
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
 
@@ -113,7 +114,7 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
       }
       soundManager.play('click');
     }
-  });
+  };
 
   await assetManager.initialize(scene);
   console.log('Asset manager initialized');
@@ -134,7 +135,7 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
 
   const particleManager = new ParticleManager(scene);
 
-  mountNetworkInspector(pipeManager);
+  const inspectHeatPipes = mountNetworkInspector(pipeManager);
 
   // Use the allocated pipe network for production and residential heating.
   gameState.setConnectionChecker((building) => ({
@@ -147,12 +148,18 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
 
   buildingManager.setParticleManager(particleManager);
 
-  const restored = resume && gameState.load();
-  if (!restored) {
+  if (resume) {
+    const restored = selectedSave ? gameState.loadSavePoint(selectedSave) : gameState.resumeLatest();
+    if (!restored) {
+      gameEngine.dispose();
+      return false;
+    }
+  } else {
     for (const { type, x, z } of STARTER_DISTRICT) {
       gameState.placeBuilding(type, x, z);
     }
   }
+  buildingManager.enableMoveIns();
   const ambientManager = new AmbientManager(scene);
   mountInlandStreets(scene);
   const models = CityModels.forScene(scene);
@@ -303,32 +310,46 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
     buildingManager.hideGhostPreview();
   });
 
+  let endingSound: number | undefined;
   gameState.on('gameOver', () => {
     musicManager.stop();
     musicManager.disposeShore();
     soundManager.play('meltdown');
-    setTimeout(() => soundManager.play('gameover'), 300);
+    endingSound = window.setTimeout(() => soundManager.play('gameover'), 300);
   });
 
+  // An explicitly selected save opens paused, just as it does in the city controls.
+  if (selectedSave && !walk) tickSystem.pause();
   const hud = new HUD(pipeManager, buildings => {
     if (sights.isOpen()) sights.close();
     const first = buildings[0];
     camera.focusOn(getTileCenter(first.gridX, first.gridZ));
     buildingManager.highlightBuildings(buildings);
-  });
+  }, inspectHeatPipes);
   const buildPanel = new BuildPanel(buildingManager);
+  window.addEventListener('keydown', onGameKeyDown);
+  gameState.on('cityLoaded', () => {
+    buildPanel.cancelSelection();
+    gridManager.hideHighlight();
+    tooltip.hide();
+    if (endingSound !== undefined) {
+      window.clearTimeout(endingSound);
+      endingSound = undefined;
+      void musicManager.prepareShore();
+      musicManager.play();
+    }
+  });
   inlandExpansion = new InlandExpansion(buildPanel, gridManager, pipeManager, camera);
   new Chronicle();
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
     buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),
-    !restored && !walk, inlandExpansion
+    !resume && !walk, inlandExpansion
   );
   const previewTouchLot = mountTouchPlacement(buildPanel, buildingManager, gridManager, pipeManager, camera, tutorial);
   sights.mountInvitation(document.querySelector('#plan-details')!);
 
   feedbackManager.initialize();
-  if (resume && !restored) feedbackManager.showToast(t('menu.saveUnavailable'), 'warning');
 
   const stopWeather = eventSystem.onEventsChange((events, reason) => {
     hud.updateActiveEvents(events);
@@ -374,7 +395,9 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
   gameEngine.adaptRendering();
   // The procedural wildlife is already active. Stream the optional tumbleweed afterward.
   void ambientManager.initialize();
+  if (!resume) gameState.beginCheckpointHistory();
   if (walk) sights.openWalk();
   tickSystem.start();
   musicManager.play();
+  return true;
 }

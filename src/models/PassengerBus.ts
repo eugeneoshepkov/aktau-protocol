@@ -1,5 +1,6 @@
 import { BoundingBox } from '@babylonjs/core/Culling/boundingBox';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { gameState } from '../simulation/GameState';
 import type {
@@ -10,6 +11,7 @@ import type {
 import { ISOMETRIC_ALPHA } from '../types';
 import { CityModels, ModelParts } from './CityModels';
 import { neighbour } from './NeighbourhoodScenes';
+import { drawPassengerRouteTrace } from './PassengerRouteTrace';
 
 interface Point {
   x: number;
@@ -44,7 +46,7 @@ let flatsX = 37.9,
 
 export function passengerStopPosition(stop: PassengerStop): Station {
   return stop === 'flats'
-    ? { x: flatsX, z: 18, yaw: Math.PI, viewAlpha: ISOMETRIC_ALPHA }
+    ? { x: flatsX, z: 18, yaw: Math.PI, viewAlpha: -Math.PI / 3 }
     : { x: 52.35, z: 14, yaw: 0, viewAlpha: ISOMETRIC_ALPHA };
 }
 
@@ -74,6 +76,21 @@ function serviceStreets(route: PassengerRoute, origin: Station, end: Station) {
     homeward = [point(32.9, 14), point(32.9, 18), point(57.35, 18), point(57.35, 14)];
   }
   return { points: [...outbound, ...homeward], terminus: outbound.length - 1 };
+}
+
+export function passengerRoutePath(route: PassengerRoute): readonly Point[] {
+  const { points, terminus } = serviceStreets(
+    route,
+    passengerStopPosition(route.stop),
+    passengerDestinationPosition(route.destination)
+  );
+  return points.slice(0, terminus + 1);
+}
+
+let previewOnMap: ((route: PassengerRoute | null) => void) | undefined;
+
+export function previewPassengerRoute(route: PassengerRoute | null): void {
+  previewOnMap?.(route);
 }
 
 function stopShelter(): ModelParts {
@@ -116,10 +133,24 @@ const ambient = [
   { x: 32.98, z: 17.92 }
 ];
 
+function driveAlong(bus: AbstractMesh, a: Point, b: Point, along: number, dt: number) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z;
+  bus.position.set(a.x + dx * along, 0.192, a.z + dz * along);
+  const turn = Math.atan2(dx, dz) - bus.rotation.y;
+  bus.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+  bus.isVisible = !gameState.getBuildingAt(Math.floor(bus.position.x), Math.floor(bus.position.z));
+}
+
 export function mountPassengerBus(
-  bus: Mesh,
+  shiftBus: Mesh,
   finish: (parts: ModelParts, name: string) => Mesh
 ): void {
+  const scene = shiftBus.getScene();
+  // The unmarked shift bus keeps its own circuit while the player plans Route 1 at the curb.
+  const bus = shiftBus.createInstance('route 1 bus');
+  bus.isPickable = false;
+  bus.scaling.setAll(1.55);
   const originShelter = finish(stopShelter(), 'passenger stop');
   const endShelter = finish(stopShelter(), 'passenger terminus');
   const livery = finish(routeLivery(), 'route 1 livery');
@@ -129,14 +160,46 @@ export function mountPassengerBus(
     neighbour(p, 0, 0, 0, 0.35 - 0.017 * i, shirt, '#536171', ['#705040', '#b3885d', '#50423d'][i]);
     return finish(p, 'bus passenger ' + (i + 1));
   });
+  const shiftKit = new ModelParts();
+  shiftKit.cylinder(0, -0.007, 0.332, 0.125, 0.104, 0.015, '#f4c34d', 10);
+  shiftKit.cylinder(0, 0.002, 0.347, 0.104, 0.075, 0.035, '#ecad3f', 10);
+  shiftKit.box(0.083, -0.028, 0.072, 0.075, 0.115, 0.053, '#3f727a');
+  shiftKit.box(0.083, -0.028, 0.125, 0.018, 0.05, 0.027, '#5e5147');
+  const kit = finish(shiftKit, 'MAEK hard hat and lunch pail');
+  kit.parent = riders[0];
+  const flowers = new ModelParts();
+  for (const [x, z] of [
+    [0.1, -0.05],
+    [0.07, -0.08],
+    [0.12, -0.08]
+  ]) {
+    flowers.tube([0.081, 0.134, -0.03], [x, 0.24, z], 0.009, '#4e7055', 5);
+    flowers.cylinder(x, z, 0.237, 0.034, 0.045, 0.021, '#ed6858', 7);
+  }
+  const bouquet = finish(flowers, 'flowers for Abay Palace');
+  bouquet.parent = riders[0];
+  const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
   let route: PassengerRoute | null = null;
+  let preview: PassengerRoute | null = null;
+  let trace: Mesh | undefined;
+  let inService = false;
   let origin = passengerStopPosition('flats'),
     end = passengerDestinationPosition('maek');
-  let points = ambient,
-    terminus = -1,
+  let points: Point[] = [];
+  let terminus = -1,
     segment = 0,
     elapsed = 0;
+  function drawPreview() {
+    trace?.dispose(false, true);
+    trace = preview ? drawPassengerRouteTrace(scene, passengerRoutePath(preview)) : undefined;
+  }
+  function setPreview(next: PassengerRoute | null) {
+    if (preview?.stop === next?.stop && preview?.destination === next?.destination) return;
+    preview = next;
+    drawPreview();
+    if (!inService) updateRoute();
+  }
   function positionShelter(mesh: Mesh, station: Station) {
     const nx = Math.sin(station.yaw),
       nz = Math.cos(station.yaw);
@@ -145,28 +208,31 @@ export function mountPassengerBus(
     mesh.rotation.y = station.yaw;
   }
   function updateRoute() {
-    route = gameState.getPassengerRoute();
+    const scheduled = gameState.getPassengerRoute();
+    inService = scheduled !== null;
+    route = scheduled ?? preview;
+    bus.setEnabled(!!route);
     originShelter.setEnabled(!!route);
     endShelter.setEnabled(!!route);
     livery.setEnabled(!!route);
     for (const rider of riders) rider.setEnabled(!!route);
-    bus.scaling.setAll(route ? 1.55 : 1);
     segment = 0;
-    elapsed = route ? 0 : 2 / 0.85;
-    if (route) {
-      origin = passengerStopPosition(route.stop);
-      end = passengerDestinationPosition(route.destination);
-      positionShelter(originShelter, origin);
-      positionShelter(endShelter, end);
-      ({ points, terminus } = serviceStreets(route, origin, end));
-    } else {
-      points = ambient;
-      terminus = -1;
-    }
+    elapsed = 0;
+    if (!route) return;
+    kit.setEnabled(route.destination === 'maek');
+    bouquet.setEnabled(route.destination === 'abay');
+    origin = passengerStopPosition(route.stop);
+    end = passengerDestinationPosition(route.destination);
+    positionShelter(originShelter, origin);
+    positionShelter(endShelter, end);
+    ({ points, terminus } = serviceStreets(route, origin, end));
     bus.rotation.y = Math.atan2(points[1].x - points[0].x, points[1].z - points[0].z);
+    bus.position.set(origin.x, 0.192, origin.z);
+    bus.isVisible = livery.isVisible = true;
+    moveRiders(origin, false, 0, bus.rotation.y);
   }
   function checkCurb() {
-    const models = CityModels.forScene(bus.getScene());
+    const models = CityModels.forScene(scene);
     flatsX = clearCurb(models, 37.9, 18, 51.25);
     maekX = clearCurb(models, 36.8, 14, 51.75);
     if (
@@ -175,6 +241,7 @@ export function mountPassengerBus(
         end.x !== passengerDestinationPosition(route.destination).x)
     )
       updateRoute();
+    if (preview) drawPreview();
   }
 
   // The same three meshes wait, step up to the door and later walk off the bus.
@@ -196,59 +263,67 @@ export function mountPassengerBus(
       const across = alighting ? 0.34 + i * 0.04 : 0.37;
       const dx = station.x + across * nx + along * nz - doorX;
       const dz = station.z + across * nz - along * nx - doorZ;
-      const step = walk > 0 && walk < 1 ? 0.016 * Math.abs(Math.sin(walk * Math.PI * 4)) : 0;
-      rider.position.set(doorX + t * dx, 0.2 + step, doorZ + t * dz);
+      const step =
+        !motion?.matches && walk > 0 && walk < 1
+          ? 0.016 * Math.abs(Math.sin(walk * Math.PI * 4))
+          : 0;
+      const footboard = 0.065 * Math.max(0, 1 - t * 4);
+      rider.position.set(doorX + t * dx, 0.2 + step + footboard, doorZ + t * dz);
       rider.rotation.y = Math.atan2(-sign * dx, -sign * dz);
     }
   }
 
   checkCurb();
   updateRoute();
+  previewOnMap = setPreview;
   gameState.on('passengerRouteChange', updateRoute);
   for (const event of ['buildingPlaced', 'buildingRemoved', 'civicProjectChange'] as const)
     gameState.on(event, checkCurb);
-  const scene = bus.getScene();
+  let shiftSegment = 0,
+    shiftDistance = 2;
+  shiftBus.rotation.y = Math.PI / 2;
   const drive = scene.onBeforeRenderObservable.add(() => {
-    const dt = Math.min(100, scene.getEngine().getDeltaTime()) * 0.001;
+    const dt = Math.min(350, scene.getEngine().getDeltaTime()) * 0.001;
+    const shiftFrom = ambient[shiftSegment],
+      shiftTo = ambient[(shiftSegment + 1) % ambient.length];
+    const blockLength = Math.hypot(shiftTo.x - shiftFrom.x, shiftTo.z - shiftFrom.z);
+    shiftDistance += dt * 0.85;
+    driveAlong(shiftBus, shiftFrom, shiftTo, Math.min(shiftDistance / blockLength, 1), dt);
+    if (shiftDistance >= blockLength) {
+      shiftDistance -= blockLength;
+      shiftSegment = (shiftSegment + 1) % ambient.length;
+    }
+
+    if (!inService) return;
     elapsed += dt;
     const next = (segment + 1) % points.length;
     const a = points[segment],
       b = points[next];
-    const dx = b.x - a.x,
-      dz = b.z - a.z;
-    const dwell = route && (segment === 0 || segment === terminus) ? DWELL : 0;
-    const speed = route ? SPEED : 0.85;
-    const length = Math.hypot(dx, dz);
+    const dwell = segment === 0 || segment === terminus ? DWELL : 0;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
     const pullOut = dwell ? 0.5 : 0;
-    const brake = route && (next === 0 || next === terminus) ? 0.5 : 0;
-    const travel = length / speed + (pullOut + brake) / 2;
+    const brake = next === 0 || next === terminus ? 0.5 : 0;
+    const travel = length / SPEED + (pullOut + brake) / 2;
     const t = Math.min(travel, Math.max(0, elapsed - dwell));
-    let distance = speed * (t - pullOut / 2);
-    if (t < pullOut) distance = (speed * t * t) / (2 * pullOut);
-    else if (t > travel - brake) distance = length - (speed * (travel - t) ** 2) / (2 * brake);
-    const progress = distance / length;
-    bus.position.set(a.x + dx * progress, 0.192, a.z + dz * progress);
-    const turn = Math.atan2(dx, dz) - bus.rotation.y;
-    bus.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
-    bus.isVisible = !gameState.getBuildingAt(
-      Math.floor(bus.position.x),
-      Math.floor(bus.position.z)
-    );
+    let distance = SPEED * (t - pullOut / 2);
+    if (t < pullOut) distance = (SPEED * t * t) / (2 * pullOut);
+    else if (t > travel - brake) distance = length - (SPEED * (travel - t) ** 2) / (2 * brake);
+    driveAlong(bus, a, b, distance / length, dt);
     livery.isVisible = bus.isVisible;
-    if (route) {
-      if (segment === 0 && elapsed < DWELL) moveRiders(origin, false, elapsed, bus.rotation.y);
-      else if (segment === terminus && elapsed < DWELL)
-        moveRiders(end, true, elapsed, bus.rotation.y);
-      else if (segment >= terminus)
-        moveRiders(origin, false, 0, Math.atan2(points[1].x - origin.x, points[1].z - origin.z));
-      else for (const rider of riders) rider.setEnabled(false);
-    }
+    if (segment === 0 && elapsed < DWELL) moveRiders(origin, false, elapsed, bus.rotation.y);
+    else if (segment === terminus && elapsed < DWELL)
+      moveRiders(end, true, elapsed, bus.rotation.y);
+    else if (segment >= terminus)
+      moveRiders(origin, false, 0, Math.atan2(points[1].x - origin.x, points[1].z - origin.z));
+    else for (const rider of riders) rider.setEnabled(false);
     if (elapsed >= dwell + travel) {
       elapsed -= dwell + travel;
       segment = (segment + 1) % points.length;
     }
   });
-  bus.onDisposeObservable.addOnce(() => {
+  shiftBus.onDisposeObservable.addOnce(() => {
+    if (previewOnMap === setPreview) previewOnMap = undefined;
+    trace?.dispose(false, true);
     scene.onBeforeRenderObservable.remove(drive);
     gameState.off('passengerRouteChange', updateRoute);
     for (const event of ['buildingPlaced', 'buildingRemoved', 'civicProjectChange'] as const)

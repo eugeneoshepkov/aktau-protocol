@@ -3,7 +3,7 @@ import type { PipeManager } from '../managers/PipeManager';
 import { gameState } from '../simulation/GameState';
 import { ICONS } from './Icons';
 
-export function mountNetworkInspector(pipes: PipeManager): void {
+export function mountNetworkInspector(pipes: PipeManager): () => void {
   const panel = document.createElement('details');
   panel.className = 'network-control';
   panel.innerHTML = `
@@ -33,4 +33,10 @@ export function mountNetworkInspector(pipes: PipeManager): void {
   gameState.on('buildingPlaced', updateCoverage);
   gameState.on('buildingRemoved', updateCoverage);
   document.body.appendChild(panel);
+  return () => {
+    heat.checked = true;
+    water.checked = false;
+    panel.open = true;
+    updateLayers();
+  };
 }

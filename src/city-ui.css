@@ -102,6 +102,50 @@ body {
   font: 13px/1.35 var(--sans);
 }
 #repair-title { font-weight: 700; }
+.repair-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.repair-actions button, #heat-plan-status {
+  min-height: 34px; padding: 5px 9px; border: 1px solid #939084; border-radius: 3px;
+  background: #263d41; color: #fff3da; cursor: pointer; font: 650 13px/1.2 var(--sans);
+}
+.repair-actions button:hover, #heat-plan-status:hover { border-color: #ffc98f; }
+.repair-actions button:focus-visible { outline: 2px solid #fff4d8; outline-offset: 2px; }
+.repair-actions button[hidden], .repair-copy [hidden] { display: none; }
+#repair-step .step-short { display: none; }
+#utility-shortage:is([data-heat="drawing"],[data-heat="urgent"],[data-heat="unserved"],[data-heat="repair"]) {
+  background: #3c332c; border-color: #ad825c;
+}
+#utility-shortage:is([data-heat="urgent"],[data-heat="unserved"],[data-heat="repair"]) {
+  background: #462e2a; border-bottom: 2px solid #eb966b;
+}
+#heat-projection { color: #ffdaab; font-variant-numeric: tabular-nums; }
+#heat-plan-status { width: 100%; text-align: left; margin: 3px 0 6px; }
+#heat-plan-status span { float: right; }
+#heat-plan-dialog {
+  box-sizing: border-box; margin: auto; width: min(390px, calc(100vw - 24px)); max-width: none;
+  max-height: calc(100dvh - 24px); padding: 0 16px 16px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid #a48d72; border-radius: 5px; background: #f4eddd; color: #32423f;
+  font: 15px/1.4 var(--sans);
+}
+#heat-plan-dialog::backdrop { background: #14282faa; }
+#heat-plan-dialog header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -16px 12px;
+  padding: 3px 4px 3px 15px; border-bottom: 3px solid #d59a68; color: #fff1dc; background: #4b3b33;
+}
+#heat-plan-title { display: flex; align-items: center; gap: 8px; font: 700 22px/1.15 var(--sans); }
+#heat-plan-title svg { width: 22px; color: #ffad76; }
+.heat-plan-close { display: grid; place-items: center; height: 44px; width: 44px; color: inherit; background: none; border: 0; cursor: pointer; }
+.heat-plan-close svg { width: 20px; }
+.heat-plan-projection { color: #683d27; font-weight: 650; }
+.heat-plan-weather { margin-top: 6px; font-size: 13px; }
+.heat-ledger { margin: 8px 0 12px; }
+.heat-ledger > div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0 2px 12px; }
+.heat-ledger dd { margin: 0; font-variant-numeric: tabular-nums; }
+.heat-ledger .heat-total { padding: 7px 0 3px; margin-top: 5px; font-weight: 700; border-top: 1px solid #c9c3ae; }
+.heat-plan-actions { display: grid; gap: 5px; }
+.heat-plan-actions button { min-height: 44px; padding: 7px 10px; text-align: left; background: #264e4c; color: #fff6e3; border: 0; border-radius: 3px; cursor: pointer; font: 650 14px/1.25 var(--sans); }
+.heat-plan-actions button:hover { background: #1b3d3b; }
+.heat-plan-actions button:disabled { background: #ded9cc; color: #5b615c; cursor: default; }
+#heat-plan-dialog button:focus-visible { outline: 2px solid #ad542b; outline-offset: 2px; }
 .repair-days { display: flex; flex-wrap: wrap; column-gap: 6px; color: #a5dfdf; font-variant-numeric: tabular-nums; }
 .repair-copy p { color: #d6e7e3; }
 #heat-repair-days { color: #ffbb91; }
@@ -302,6 +346,13 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
   justify-content: flex-start;
   gap: 10px;
 }
+#hud-last-checkpoint {
+  padding: 3px 6px 6px;
+  border-bottom: 1px solid var(--line);
+  color: #b7cfc6;
+  font: 600 12px/1.35 var(--sans);
+}
+#hud-last-checkpoint.autosave-warning { max-width: 24ch; color: #ffba91; }
 .hud-volume-control {
   gap: 12px;
   padding: 4px 6px;
@@ -674,7 +725,10 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
   .repair-copy { display: contents; }
   #repair-title, .repair-days { grid-column: 1; }
   .repair-copy p { grid-column: 1 / -1; }
-  #repair-resume:not([hidden]) { grid-area: 1 / 2 / 3 / 3; min-height: 44px; }
+  .repair-actions { grid-column: 1 / -1; }
+  #repair-step > span:first-child { display: none; }
+  #repair-step .step-short { display: inline; }
+  .repair-actions button, #repair-resume:not([hidden]) { min-height: 44px; }
   .hud-options { margin: 0; padding: 0; border: 0; }
   .hud-options-menu {
     top: calc(100% + 4px);

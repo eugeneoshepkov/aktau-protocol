@@ -93,3 +93,18 @@ export const FIELD_RETURN_DELAY = 121;
 export type FieldSeason =
   | { phase: 'housing' }
   | { phase: 'trial' | 'tower' | 'returned'; sentCrew: boolean; completionDay: number };
+
+export function fieldPhaseOn(day: number, completionDay: number): 'trial' | 'tower' | 'returned' {
+  if (day < completionDay) return 'trial';
+  return day < completionDay + FIELD_RETURN_DELAY ? 'tower' : 'returned';
+}
+
+// Minimum spacing between buildings (in tiles) - prevents cramped placement
+const MIN_BUILDING_SPACING = 1;
+
+export function overlapsSite(site: { gridX: number; gridZ: number }, x: number, z: number): boolean {
+  return (
+    Math.abs(site.gridX - x) <= MIN_BUILDING_SPACING &&
+    Math.abs(site.gridZ - z) <= MIN_BUILDING_SPACING
+  );
+}
