@@ -16,6 +16,7 @@ export interface CitySave {
   buildings: Building[];
   day: number;
   buildingIdCounter?: number;
+  starterBuildingCount?: number;
   completedOrders?: number;
   nextDispatchDay?: number;
   passengerRoute?: PassengerRoute | null;
@@ -74,6 +75,8 @@ export function isCitySave(value: unknown): value is CitySave {
   )
     return false;
   if (buildingIdCounter !== undefined && !whole(buildingIdCounter)) return false;
+  if (value.starterBuildingCount !== undefined &&
+      (!whole(value.starterBuildingCount) || !whole(buildingIdCounter) || value.starterBuildingCount > buildingIdCounter)) return false;
   if (nextDispatchDay !== undefined && !whole(nextDispatchDay)) return false;
   if (value.passengerRoute != null &&
     (!completedOrders || !isPassengerRoute(value.passengerRoute))) return false;

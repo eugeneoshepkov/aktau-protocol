@@ -34,7 +34,7 @@ export class CitySights {
   private readonly card = document.createElement('section');
   private readonly closeButton: HTMLButtonElement;
   private readonly locate: (id: SightId) => AbstractMesh | null;
-  private readonly focus: (mesh: AbstractMesh, card: HTMLElement) => void;
+  private readonly focus: (mesh: AbstractMesh, card: HTMLElement, id: SightId) => void;
   private stops: ReadonlyArray<readonly [SightId, string]> = [];
   private readonly album: NeighbourhoodAlbum;
   private readonly invitation = document.createElement('button');
@@ -42,7 +42,11 @@ export class CitySights {
   private readonly leave: () => void;
   private index = 0;
 
-  constructor(locate: (id: SightId) => AbstractMesh | null, focus: (mesh: AbstractMesh, card: HTMLElement) => void, leave: () => void) {
+  constructor(
+    locate: (id: SightId) => AbstractMesh | null,
+    focus: (mesh: AbstractMesh, card: HTMLElement, id: SightId) => void,
+    leave: () => void
+  ) {
     this.locate = locate;
     this.focus = focus;
     this.leave = leave;
@@ -197,7 +201,7 @@ export class CitySights {
     this.card.scrollTop = 0;
     this.card.querySelector('.sight-story')!.scrollTop = 0;
     this.card.querySelector('.sight-count')!.textContent = `${this.index + 1} / ${this.stops.length}`;
-    this.focus(mesh, this.card);
+    this.focus(mesh, this.card, id);
   }
 
   public close(): void {

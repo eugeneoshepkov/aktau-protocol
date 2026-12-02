@@ -32,3 +32,12 @@ test('validating weather in a stored city uses the event durations without start
     { ...weather, activeEvents: [{ ...event, id: 'absent' }] }
   ]) expect(isCitySave({ ...city, weather: invalid })).toBe(false);
 });
+
+test('a saved starter count must fit within the number of allocated buildings', () => {
+  expect(isCitySave({ ...city, buildingIdCounter: 4, starterBuildingCount: 1 })).toBe(true);
+  for (const fields of [
+    { starterBuildingCount: 6 },
+    { buildingIdCounter: 4, starterBuildingCount: 6 },
+    { buildingIdCounter: 4, starterBuildingCount: -1 }
+  ]) expect(isCitySave({ ...city, ...fields })).toBe(false);
+});

@@ -34,7 +34,7 @@ afterEach(() => {
 function newCity(): GameState {
   const city = new GameState();
   city.setConnectionChecker(() => ({ isFullyOperational: true, hasHeat: true }));
-  for (const { type, x, z } of STARTER_DISTRICT) city.placeBuilding(type, x, z);
+  city.placeStarterDistrict();
   city.beginCheckpointHistory();
   return city;
 }
@@ -43,6 +43,91 @@ function advance(city: GameState, target: number): void {
   for (let day = city.getDay(); day < target; day++) city.tick();
   expect(city.getDay()).toBe(target);
 }
+
+function buildAndRemovePump(city: GameState): void {
+  const pump = city.placeBuilding('pump', 38, 7)!;
+  expect(city.removeBuilding(pump.id)).toBe(true);
+}
+
+test('only new construction announces a building; both restore paths still rebuild the map', () => {
+  const city = newCity();
+  const firstDay = city.getCheckpoints()[0];
+  const constructed = mock();
+  const placed = mock();
+  city.on('buildingConstructed', constructed);
+  city.on('buildingPlaced', placed);
+  const home = city.placeBuilding('microrayon', 39, 15);
+  expect(home?.settled).toBe(true);
+  expect(constructed).toHaveBeenCalledWith(home);
+  expect(placed).toHaveBeenCalledWith(home);
+  expect(city.save()).toBe(true);
+  expect(city.placeBuilding('reactor', 30, 20)).toBeNull();
+  placed.mockClear();
+  expect(city.loadCheckpoint(firstDay.id)).toBe(true);
+  expect(placed).toHaveBeenCalledTimes(STARTER_DISTRICT.length);
+  placed.mockClear();
+  expect(city.load()).toBe(true);
+  expect(constructed).toHaveBeenCalledTimes(1);
+  expect(placed).toHaveBeenCalledTimes(STARTER_DISTRICT.length + 1);
+  const pump = city.placeBuilding('pump', 38, 7);
+  expect(constructed).toHaveBeenLastCalledWith(pump);
+  expect(constructed).toHaveBeenCalledTimes(2);
+});
+
+test('construction milestones count additions across reloads, retain demolished work and follow a rewind', () => {
+  const city = newCity();
+  const firstDay = city.getCheckpoints()[0];
+  expect(city.getConstructionCount()).toBe(0);
+  city.tick();
+  city.addResources({ electricity: 1000 });
+  for (let i = 0; i < 4; i++) buildAndRemovePump(city);
+  expect(city.save()).toBe(true);
+  const resumed = new GameState();
+  expect(resumed.load()).toBe(true);
+  expect(resumed.getConstructionCount()).toBe(4);
+  buildAndRemovePump(resumed);
+  expect(resumed.getConstructionCount()).toBe(5);
+  for (let i = 0; i < 5; i++) buildAndRemovePump(resumed);
+  expect(resumed.getConstructionCount()).toBe(10);
+  expect(resumed.loadCheckpoint(firstDay.id)).toBe(true);
+  expect(resumed.getConstructionCount()).toBe(0);
+});
+
+test.each([true, false])('the old opening with a seeded reactor = %s keeps its construction progress after migration', seeded => {
+  const city = new GameState();
+  const buildings = seeded ? [city.placeBuilding('reactor', 38, 12)!] : [];
+  // The original save format predates district orders and describes the opening only by its buildings.
+  items.set(manualKey, JSON.stringify({
+    day: 1, resources: city.getResources(), reactor: city.getReactorState(), buildings,
+    buildingIdCounter: buildings.length
+  }));
+  expect(city.load()).toBe(true);
+  expect(city.getConstructionCount()).toBe(0);
+  city.addResources({ electricity: 1000 });
+  for (let i = 0; i < 4; i++) buildAndRemovePump(city);
+  expect(city.save()).toBe(true);
+  expect(JSON.parse(items.get(manualKey)!)).toMatchObject({
+    completedOrders: 0, starterBuildingCount: seeded ? 1 : 0
+  });
+  const resumed = new GameState();
+  expect(resumed.load()).toBe(true);
+  const milestones: number[] = [];
+  resumed.on('buildingConstructed', () => milestones.push(resumed.getConstructionCount()));
+  for (let i = 0; i < 6; i++) buildAndRemovePump(resumed);
+  expect(milestones).toEqual([5, 6, 7, 8, 9, 10]);
+});
+
+test('a previously migrated city with one seeded reactor can be identified by its early building sites', () => {
+  const city = newCity();
+  expect(city.save()).toBe(true);
+  const old = JSON.parse(items.get(manualKey)!);
+  delete old.starterBuildingCount;
+  old.buildingIdCounter = 7;
+  old.buildings = [old.buildings[0], { ...old.buildings[1], gridX: 38, gridZ: 7 }];
+  items.set(manualKey, JSON.stringify(old));
+  expect(city.load()).toBe(true);
+  expect(city.getConstructionCount()).toBe(6);
+});
 
 test('the three rolling checkpoints and independent manual save restore the selected timeline', () => {
   let clock = 1_000;

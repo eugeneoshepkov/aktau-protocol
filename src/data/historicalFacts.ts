@@ -184,7 +184,7 @@ The reactor's thermal output of 1,000 MW was split between two purposes: half dr
       en: 'https://en.wikipedia.org/wiki/Liquid_metal_cooled_reactor',
       ru: 'https://ru.wikipedia.org/wiki/Реактор_на_быстрых_нейтронах'
     },
-    trigger: { type: 'building', value: 'reactor' }
+    trigger: { type: 'milestone', value: 'visit_reactor' }
   },
   {
     id: 'first-distiller',

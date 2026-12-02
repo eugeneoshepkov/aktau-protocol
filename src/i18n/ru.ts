@@ -541,6 +541,11 @@ export const ru = {
   // Хроника
   // ============================================
   'chronicle.button': 'Хроника Шевченко (J)',
+  'chronicle.postcard.from': 'Из хроники Шевченко',
+  'chronicle.postcard.more': 'ещё {count}',
+  'chronicle.postcard.read': 'Читать',
+  'chronicle.postcard.later': 'Позже',
+  'chronicle.postcard.keep': 'Прочитать позже в хронике',
   'chronicle.unreadCount': 'Хроника Шевченко · Не прочитано: {count}',
   'chronicle.wikiLink': 'Читать на Википедии',
   'chronicle.paper': 'Статья о Меловом',
@@ -555,6 +560,7 @@ export const ru = {
   'chronicle.options': 'Настройки альбома',
   'chronicle.confirmReset': 'Очистить все истории, собранные в этом браузере? Ваш город сохранится.',
   'chronicle.clue.home': 'Подведите воду и тепло ко второму дому, и в хронике появится открытка от новосёлов.',
+  'chronicle.clue.reactor': 'Посетите станцию БН-350 в разделе «Места города», чтобы узнать, как она снабжала город энергией.',
   'chronicle.clue.pump': 'Поставьте насос на мелководье, чтобы узнать, как город брал воду из Каспия.',
   'chronicle.clue.distiller': 'Постройте опреснитель, чтобы узнать, как морская вода попадала на кухню.',
   'chronicle.clue.tank': 'Постройте узел сетей, чтобы узнать, где город хранил питьевую воду.',

@@ -30,7 +30,6 @@ import { ParticleManager } from './effects/ParticleManager';
 import { ICONS } from './ui/Icons';
 import { keyMatches } from './utils/keyboard';
 import { AmbientManager } from './simulation/ambient';
-import { STARTER_DISTRICT } from './simulation/DistrictPlan';
 import { t } from './i18n';
 import { getTileCenter } from './grid/GridCoords';
 import { shoreAt } from './grid/TileTypes';
@@ -155,9 +154,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
       return false;
     }
   } else {
-    for (const { type, x, z } of STARTER_DISTRICT) {
-      gameState.placeBuilding(type, x, z);
-    }
+    gameState.placeStarterDistrict();
   }
   buildingManager.enableMoveIns();
   const ambientManager = new AmbientManager(scene);
@@ -221,12 +218,13 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
       mesh = scene.getMeshByName(id);
     }
     return mesh?.isEnabled() && mesh.isVisible ? mesh : null;
-  }, (mesh, card) => {
+  }, (mesh, card, id) => {
     if (buildPanel.hasTouchPreview()) buildPanel.cancelSelection();
     gridManager.hideHighlight();
     buildingManager.hideGhostPreview();
     pipeManager.hideConnectionPreview();
     camera.visitSight(mesh, card);
+    if (id === 'reactor') chronicle.visitReactor();
   }, () => camera.leaveSight());
 
   const inputManager = new InputManager(
@@ -337,7 +335,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
   });
   const inlandExpansion = new InlandExpansion(buildPanel, pipeManager);
   const victory = mountCampaignVictory(() => window.location.reload());
-  new Chronicle();
+  const chronicle = new Chronicle();
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
     buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),

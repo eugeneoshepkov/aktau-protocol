@@ -7,6 +7,9 @@ export function getChronicleClue(discovered: ReadonlySet<string>): string {
   if (!discovered.has('first-housing') && gameState.getCompletedOrders() === 0) {
     return t('chronicle.clue.home');
   }
+  if (!discovered.has('first-reactor') && gameState.getBuildings().some(b => b.type === 'reactor')) {
+    return t('chronicle.clue.reactor');
+  }
 
   const resources = gameState.getResources();
   for (const [id, building, clue] of [

@@ -490,6 +490,42 @@ body:not(.compact-city):has(#utility-shortage:not([hidden])) #hud-events {
 #chronicle-btn {
   bottom: 96px;
 }
+body:not(.compact-city) #chronicle-btn {
+  width: auto;
+  padding: 0 10px;
+  gap: 7px;
+  font: 600 13px/1.2 var(--sans);
+  white-space: nowrap;
+  transform: none;
+  transition: background-color .15s, border-color .15s;
+}
+body:not(.compact-city) #chronicle-btn .mobile-menu-label { display: inline; }
+body:not(.compact-city) #chronicle-btn .chronicle-unread-badge {
+  position: static;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #e2bd82;
+  color: #23332f;
+  font: 700 12px/1 var(--mono);
+  transform: none;
+  transition: none;
+}
+body:not(.compact-city) #chronicle-btn .chronicle-unread-badge:not(.visible) { display: none; }
+body:not(.compact-city) #chronicle-btn:hover {
+  background: #33484a;
+  border-color: #9aa8a0;
+  color: var(--paper);
+}
+body:not(.compact-city) #chronicle-btn:focus-visible {
+  outline: 2px solid #ffcba3;
+  outline-offset: 2px;
+}
+@media (min-width: 701px) and (max-width: 960px) {
+  /* The construction palette fills the centre at small desktop widths. */
+  body:not(.compact-city) #chronicle-btn { bottom: 157px; }
+}
 #toast-container {
   top: 72px;
 }

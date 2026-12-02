@@ -541,6 +541,11 @@ export const en = {
   // Chronicle
   // ============================================
   'chronicle.button': 'The Shevchenko Chronicle (J)',
+  'chronicle.postcard.from': 'From the Chronicle',
+  'chronicle.postcard.more': '+{count} more',
+  'chronicle.postcard.read': 'Read story',
+  'chronicle.postcard.later': 'Later',
+  'chronicle.postcard.keep': 'Read later in the Chronicle',
   'chronicle.unreadCount': 'The Shevchenko Chronicle · Unread: {count}',
   'chronicle.wikiLink': 'Read more on Wikipedia',
   'chronicle.paper': 'Read the Melovoye paper',
@@ -555,6 +560,7 @@ export const en = {
   'chronicle.options': 'Album options',
   'chronicle.confirmReset': 'Clear all the stories collected in this browser? Your city will stay as it is.',
   'chronicle.clue.home': 'Connect a second block to water and heat to find the new family’s postcard.',
+  'chronicle.clue.reactor': 'Visit the BN-350 reactor in City sights to discover how it powered the waterfront.',
   'chronicle.clue.pump': 'Place a pump in the shallows to discover how the city drew water from the Caspian.',
   'chronicle.clue.distiller': 'Build a desalination plant to discover how seawater reached the kitchen tap.',
   'chronicle.clue.tank': 'Build a utility main to discover where the city kept its drinking water.',

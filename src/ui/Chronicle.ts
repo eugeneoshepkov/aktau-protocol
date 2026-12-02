@@ -5,6 +5,8 @@ import type { DistrictOrder } from '../simulation/DistrictPlan';
 import { tickSystem } from '../simulation/TickSystem';
 import { HISTORICAL_FACTS, getFactById, getFactByTrigger, type HistoricalFact } from '../data/historicalFacts';
 import { getChronicleClue } from './chronicleClue';
+import { ChronicleInbox, loadStoryIds, saveStoryIds } from './ChronicleInbox';
+import { ChroniclePostcard } from './ChroniclePostcard';
 import { t, td, i18n } from '../i18n';
 import { keyMatches } from '../utils/keyboard';
 
@@ -12,57 +14,47 @@ const STORAGE_KEY = 'aktau-chronicle-discovered';
 const STORAGE_KEY_READ = 'aktau-chronicle-read';
 
 export class Chronicle {
-  private discoveredFacts: Set<string> = new Set();
-  private readFacts: Set<string> = new Set();
+  private readonly discoveredFacts = loadStoryIds(STORAGE_KEY);
+  private readonly readFacts = loadStoryIds(STORAGE_KEY_READ);
+  private readonly inbox = new ChronicleInbox();
+  private readonly postcard: ChroniclePostcard;
+  private offered: HistoricalFact[] = [];
   private modalEl!: HTMLDialogElement;
   private archiveEl!: HTMLDialogElement;
   private archiveBtn!: HTMLButtonElement;
   private unreadBadge!: HTMLSpanElement;
 
-  // Track building counts for milestone triggers
-  private buildingCounts: Record<string, number> = {};
   private hasShownWinterFact = false;
   private hasShownReactorWarning = false;
 
   constructor() {
-    this.loadDiscoveredFacts();
-    this.loadReadFacts();
     this.createModalElement();
     this.createArchiveElement();
     this.createArchiveButton();
+    this.postcard = new ChroniclePostcard(id => {
+      const story = this.offered.find(fact => fact.id === id);
+      if (story && this.canOpenChronicle()) this.showModal(story);
+    }, () => {
+      this.inbox.fileLater(this.offered);
+      this.refreshPostcard();
+      this.archiveBtn.focus({ preventScroll: true });
+    });
     this.setupEventListeners();
 
     if (gameState.getDay() === 1) this.triggerFact('day', 1);
+    this.refreshPostcard();
   }
 
-  private loadDiscoveredFacts(): void {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        this.discoveredFacts = new Set(JSON.parse(stored));
-      }
-    } catch {
-      this.discoveredFacts = new Set();
-    }
+  private refreshPostcard(): void {
+    this.offered = this.inbox.pending(this.discoveredFacts, this.readFacts);
+    const [story] = this.offered;
+    if (story) this.postcard.show(story, this.offered.length);
+    else this.postcard.hide();
   }
 
-  private saveDiscoveredFacts(): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify([...this.discoveredFacts]));
-  }
-
-  private loadReadFacts(): void {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY_READ);
-      if (stored) {
-        this.readFacts = new Set(JSON.parse(stored));
-      }
-    } catch {
-      this.readFacts = new Set();
-    }
-  }
-
-  private saveReadFacts(): void {
-    localStorage.setItem(STORAGE_KEY_READ, JSON.stringify([...this.readFacts]));
+  private canOpenChronicle(): boolean {
+    return !gameState.isGameOver() && !tickSystem.hasOpenModal() &&
+      !document.querySelector('#intro-overlay, dialog[open]');
   }
 
   private getUnreadCount(): number {
@@ -88,8 +80,10 @@ export class Chronicle {
   private markAsRead(factId: string): void {
     if (!this.readFacts.has(factId)) {
       this.readFacts.add(factId);
-      this.saveReadFacts();
+      saveStoryIds(STORAGE_KEY_READ, this.readFacts);
       this.updateUnreadBadge();
+      this.postcard.hide();
+      this.refreshPostcard();
     }
   }
 
@@ -97,6 +91,7 @@ export class Chronicle {
     this.modalEl = document.createElement('dialog');
     this.modalEl.id = 'chronicle-modal';
     this.modalEl.setAttribute('aria-labelledby', 'chronicle-story-title');
+    this.modalEl.addEventListener('keydown', event => event.stopPropagation());
     this.modalEl.innerHTML = `
       <div class="chronicle-modal-content">
         <div class="chronicle-modal-header">
@@ -149,12 +144,10 @@ export class Chronicle {
     window.addEventListener('keydown', (e) => {
       // J for Journal/Chronicle archive
       const active = document.activeElement;
-      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
-      if (
-        keyMatches(e.key, 'j') &&
-        !this.modalEl.open &&
-        !this.archiveEl.open
-      ) {
+      if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey ||
+          active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (keyMatches(e.key, 'j') && this.canOpenChronicle()) {
+        e.preventDefault();
         this.showArchive();
         soundManager.play('click');
       }
@@ -165,6 +158,7 @@ export class Chronicle {
     this.archiveEl = document.createElement('dialog');
     this.archiveEl.id = 'chronicle-archive';
     this.archiveEl.setAttribute('aria-labelledby', 'chronicle-archive-title');
+    this.archiveEl.addEventListener('keydown', event => event.stopPropagation());
     this.archiveEl.innerHTML = `
       <div class="chronicle-archive-content">
         <div class="chronicle-archive-header">
@@ -221,9 +215,14 @@ export class Chronicle {
   private createArchiveButton(): void {
     this.archiveBtn = document.createElement('button');
     this.archiveBtn.id = 'chronicle-btn';
+    this.archiveBtn.type = 'button';
+    this.archiveBtn.setAttribute('aria-haspopup', 'dialog');
+    this.archiveBtn.setAttribute('aria-controls', 'chronicle-archive');
+    this.archiveBtn.setAttribute('aria-keyshortcuts', 'J');
     this.archiveBtn.innerHTML = `<span class="icon-wrap">${ICONS.chronicle}</span><span class="mobile-menu-label">${t('chronicle.short')}</span>`;
     this.archiveBtn.title = t('chronicle.button');
     this.archiveBtn.addEventListener('click', () => {
+      if (!this.canOpenChronicle()) return;
       soundManager.play('click');
       this.showArchive();
     });
@@ -247,8 +246,8 @@ export class Chronicle {
       this.checkSeasonMilestone();
     });
 
-    // Building placed - check for building-based facts
-    gameState.on('buildingPlaced', (building) => {
+    // Restoring a saved building redraws it, but only construction earns a story.
+    gameState.on('buildingConstructed', (building) => {
       const b = building as { type: string };
       this.checkBuildingTrigger(b.type);
     });
@@ -277,21 +276,10 @@ export class Chronicle {
   }
 
   private checkBuildingTrigger(buildingType: string): void {
-    // Track building counts
-    this.buildingCounts[buildingType] = (this.buildingCounts[buildingType] || 0) + 1;
-
-    // First building of type
-    if (this.buildingCounts[buildingType] === 1) {
-      this.triggerFact('building', buildingType);
-    }
-
-    // Total building milestones
-    const totalBuildings = Object.values(this.buildingCounts).reduce((a, b) => a + b, 0);
-    if (totalBuildings === 5) {
-      this.triggerFact('building', 5);
-    } else if (totalBuildings === 10) {
-      this.triggerFact('building', 10);
-    }
+    this.triggerFact('building', buildingType);
+    const constructed = gameState.getConstructionCount();
+    if (constructed >= 5) this.triggerFact('building', 5);
+    if (constructed >= 10) this.triggerFact('building', 10);
   }
 
   private checkPopulationMilestones(): void {
@@ -326,8 +314,9 @@ export class Chronicle {
   private discover(fact: HistoricalFact): void {
     if (this.discoveredFacts.has(fact.id)) return;
     this.discoveredFacts.add(fact.id);
-    this.saveDiscoveredFacts();
+    saveStoryIds(STORAGE_KEY, this.discoveredFacts);
     this.updateUnreadBadge();
+    this.refreshPostcard();
   }
 
   private showModal(fact: HistoricalFact): void {
@@ -371,20 +360,20 @@ export class Chronicle {
       source.querySelector('span')!.textContent = t(fact.id === 'closed-city' ? 'chronicle.paper' : label);
     }
 
-    // Mark as read when modal is opened
-    this.markAsRead(fact.id);
-
     this.modalEl.dataset.factId = fact.id;
     this.modalEl.classList.add('open');
     this.modalEl.showModal();
     this.modalEl.querySelector('.chronicle-modal-content')!.scrollTop = 0;
     tickSystem.onModalOpen();
+    this.markAsRead(fact.id);
   }
 
   private hideModal(): void {
+    if (!this.modalEl.open) return;
     this.modalEl.close();
     this.modalEl.classList.remove('open');
     tickSystem.onModalClose();
+    this.archiveBtn.focus({ preventScroll: true });
   }
 
   private showArchive(focusFactId?: string): void {
@@ -401,9 +390,11 @@ export class Chronicle {
   }
 
   private hideArchive(): void {
+    if (!this.archiveEl.open) return;
     this.archiveEl.close();
     this.archiveEl.classList.remove('open');
     tickSystem.onModalClose();
+    this.archiveBtn.focus({ preventScroll: true });
   }
 
   private updateArchiveContent(): void {
@@ -446,22 +437,18 @@ export class Chronicle {
       sections.join('');
   }
 
-  // Public method to manually trigger a fact (for testing)
-  public showFact(factId: string): void {
-    const fact = HISTORICAL_FACTS.find((f) => f.id === factId);
-    if (fact) {
-      this.discover(fact);
-    }
+  public visitReactor(): void {
+    this.triggerFact('milestone', 'visit_reactor');
   }
 
-  // Reset discovered facts (for testing)
   public reset(): void {
     this.discoveredFacts.clear();
-    this.saveDiscoveredFacts();
+    saveStoryIds(STORAGE_KEY, this.discoveredFacts);
     this.readFacts.clear();
-    this.saveReadFacts();
+    saveStoryIds(STORAGE_KEY_READ, this.readFacts);
+    this.inbox.reset();
+    this.refreshPostcard();
     this.updateUnreadBadge();
-    this.buildingCounts = {};
     this.hasShownWinterFact = false;
     this.hasShownReactorWarning = false;
   }

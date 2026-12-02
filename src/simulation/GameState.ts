@@ -81,6 +81,7 @@ export type GameEventType =
   | 'resourceChange'
   | 'resourceTrend'
   | 'buildingPlaced'
+  | 'buildingConstructed'
   | 'buildingRemoved'
   | 'housingRetrofit'
   | 'homeSettled'
@@ -102,6 +103,21 @@ export type GameEventType =
   | 'fieldSeasonChange';
 
 export type GameEventCallback = (data: unknown) => void;
+
+function inferStarterBuildingCount(save: CitySave, allocated: number): number {
+  const reactor = save.buildings.find(b => b.id === 'building_0');
+  const lot = STARTER_DISTRICT[0];
+  if (reactor?.type !== lot.type || reactor.gridX !== lot.x || reactor.gridZ !== lot.z) return 0;
+  // The earlier opening placed only the reactor. Its original snapshots predate district orders.
+  if (save.completedOrders === undefined || allocated < STARTER_DISTRICT.length) return 1;
+  // Some of those cities have already been saved with orders. A surviving early building
+  // outside its six-building starter lot identifies the original single-reactor opening.
+  for (const [index, site] of STARTER_DISTRICT.entries()) {
+    const building = save.buildings.find(b => b.id === 'building_' + index);
+    if (building && (building.type !== site.type || building.gridX !== site.x || building.gridZ !== site.z)) return 1;
+  }
+  return STARTER_DISTRICT.length;
+}
 
 function remainingRepairDays(
   missed: boolean,
@@ -192,6 +208,7 @@ export class GameState {
   private gameOver: boolean = false;
   private gameOverReason?: GameOverReason;
   private buildingIdCounter: number = 0;
+  private starterBuildingCount = 0;
   private connectionChecker: ConnectionChecker | null = null;
   private fixedSiteChecker?: (type: BuildingType | CivicProjectKind, x: number, z: number) => boolean;
   private fixedStreetChecker?: (x: number, z: number) => boolean;
@@ -737,6 +754,16 @@ export class GameState {
     return this.buildings;
   }
 
+  public getConstructionCount(): number {
+    return this.buildingIdCounter - this.starterBuildingCount;
+  }
+
+  public placeStarterDistrict(): void {
+    for (const { type, x, z } of STARTER_DISTRICT) {
+      if (this.placeBuilding(type, x, z)) this.starterBuildingCount++;
+    }
+  }
+
   public getState(): GameStateData {
     return {
       resources: { ...this.resources },
@@ -963,7 +990,8 @@ export class GameState {
     }
     this.checkDistrictGoal();
     this.emit('resourceChange', this.resources);
-
+    // Restoring a saved mesh also emits buildingPlaced. Only new construction reaches here.
+    this.emit('buildingConstructed', building);
     return building;
   }
 
@@ -1326,6 +1354,7 @@ export class GameState {
     this.gameOver = false;
     this.gameOverReason = undefined;
     this.buildingIdCounter = 0;
+    this.starterBuildingCount = 0;
     this.emit('resourceChange', this.resources);
     this.emit('resourceTrend', this.resourceTrend);
   }
@@ -1361,7 +1390,8 @@ export class GameState {
       inlandQuarterOpened: this.inlandQuarterOpened,
       fieldSeason: this.fieldSeason && { ...this.fieldSeason },
       weather: this.weatherPersistence?.save(),
-      buildingIdCounter: this.buildingIdCounter
+      buildingIdCounter: this.buildingIdCounter,
+      starterBuildingCount: this.starterBuildingCount
     };
   }
 
@@ -1555,6 +1585,7 @@ export class GameState {
         const suffix = /^building_(\d+)$/.exec(id)?.[1];
         if (suffix) this.buildingIdCounter = Math.max(this.buildingIdCounter, Number(suffix) + 1);
       }
+      this.starterBuildingCount = data.starterBuildingCount ?? inferStarterBuildingCount(data, this.buildingIdCounter);
       this.gameOver = false;
       this.gameOverReason = undefined;
       this.resourceTrend = {

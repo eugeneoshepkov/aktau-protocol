@@ -30,7 +30,7 @@ The **BN-350 fast breeder reactor** wasn't just generating power. It was *desali
 
 **Win the campaign by establishing a waterfront for 250 residents.** Earn the district charter, commission a civic project, and supply five housing blocks with water and heat. The district plan tracks your progress from day one.
 
-You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. The city extends a street to each new building on land when a route is clear. Street access is included in construction. **Show lot** in the district plan brings the suggested site back into view. Watch the stairwell light up as a family carries its suitcases inside. Look for their postcard in the Chronicle.
+You take charge of a working waterfront with 50 residents. Click **Build housing** on the map to connect a second block to water and heat, or choose your own site from the construction menu. The city extends a street to each new building on land when a route is clear. Street access is included in construction. **Show lot** in the district plan brings the suggested site back into view. Watch the stairwell light up as a family carries its suitcases inside. Their illustrated postcard appears over the map. Read it there or choose **Later** to keep it unread in the **Chronicle** (J).
 
 Two supplied homes also unlock the **first bus route** in the district plan. Choose a stop by the flats or the ice-cream kiosk, then preview each destination on the map. A bus to the Abay Palace of Culture adds one morale point per day. Service to MAEK brings an emergency shift home in seven days instead of ten. Dispatch the bus to watch passengers board at your stop and set off along the route you chose. Once a crew takes the MAEK bus, it keeps that destination until the crew returns. Open the route in the plan to visit the terminus or change the service.
 
@@ -172,7 +172,7 @@ bun run dev    # http://localhost:5173
 - Population growth/decline based on happiness
 - Camels and horses graze beyond the last boulevard, snakes wind through the summer scrub, and a Caspian seal occasionally surfaces east of the breakwater
 - Six district orders, emergency supplies and a choice of two permanent civic projects
-- Historical facts about the real Aktau (20 discoverable entries)
+- 19 illustrated Chronicle entries about the real Aktau
 - The game saves a new city on day 1 and every five game days after that. This browser keeps up to three autosaves and a separate **Save Game** slot. **Continue** resumes the latest save for your current city.
 - Choose a saved day from the title screen, the city controls, or the game-over screen. Each entry shows its day and any water or heating emergency. Restoring an earlier day replaces later autosaves and opens the city paused.
 - To investigate a stuck city, open **••• → Download city report**. The local JSON file includes the current layout, pipe routes, resource balances and the last 160 actions and events, including rejected builds. The field guide on the title screen also links to the last archived city report. Older saves start their history when loaded.
