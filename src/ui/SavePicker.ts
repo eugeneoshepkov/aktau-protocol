@@ -35,13 +35,16 @@ export function openSavePicker(
     const source = t(point.source === 'manual' ? 'saves.manual' : 'saves.auto');
     const date = new Date(point.savedAt);
     const when = point.savedAt > 0 && Number.isFinite(date.getTime()) ? dates.format(date) : '';
+    const details = [t('saves.residents', { count: point.population })];
+    if (point.campaignWon) details.unshift(t('saves.campaignWon'));
+    if (when) details.push(when);
     const repair = [];
     if (point.waterRepairDays !== null) repair.push(t('saves.waterRepair', { days: point.waterRepairDays }));
     if (point.heatRepairDays !== null) repair.push(t('saves.heatRepair', { days: point.heatRepairDays }));
     button.innerHTML = `
       <span class="save-day">${t('saves.day', { day: point.day })}</span>
       <span class="save-source">${source}</span>
-      <span class="save-details">${t('saves.residents', { count: point.population })}${when ? ' · ' + when : ''}</span>
+      <span class="save-details">${details.join(' · ')}</span>
       ${repair.length ? `<span class="save-repair">${repair.join(' · ')}</span>` : ''}`;
     button.autofocus = !list.childElementCount;
     button.addEventListener('click', () => {

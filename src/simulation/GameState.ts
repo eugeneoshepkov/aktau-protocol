@@ -21,7 +21,7 @@ import type {
   TileType
 } from '../types';
 import {
-  STARTER_DISTRICT, DISTRICT_ORDERS,
+  STARTER_DISTRICT, DISTRICT_ORDERS, CHARTER_DAY,
   CIVIC_PROJECTS,
   CIVIC_POWER_COST,
   CIVIC_MATERIAL_COST,
@@ -58,7 +58,7 @@ import {
 import type { GridPosition } from '../grid/GridCoords';
 import { getCoastlineZ, getTileTypeAt } from '../grid/TileTypes';
 import { MAX_PIPE_DISTANCE } from '../config/ConnectionRules';
-import { isProducer } from '../config/ResourceFlow';
+import { isProducer, type PipeType } from '../config/ResourceFlow';
 
 // Maximum tiles from coastline where pumps can be placed
 const MAX_PUMP_DISTANCE_FROM_COAST = 2;
@@ -177,6 +177,7 @@ export class GameState {
   private heatRepairDays: number | null = null;
   private civicProject: CivicProject | null = null;
   private districtEstablished = false;
+  private victoryDay: number | null = null;
   private inlandHomeConnected = false;
   private readonly streets = new StreetNetwork();
   private inlandQuarterOpened = false;
@@ -484,6 +485,10 @@ export class GameState {
     return this.districtEstablished;
   }
 
+  public getVictoryDay(): number | null {
+    return this.victoryDay;
+  }
+
   public hasConnectedInlandHome(): boolean {
     return this.inlandHomeConnected;
   }
@@ -663,16 +668,21 @@ export class GameState {
     return true;
   }
 
-  private checkDistrictGoal(): void {
-    if (
-      this.civicProject &&
-      !this.districtEstablished &&
+  private meetsVictoryConditions(): boolean {
+    return !this.gameOver && this.day >= CHARTER_DAY && this.completedOrders === DISTRICT_ORDERS.length &&
+      this.civicProject !== null &&
       this.resources.population >= WATERFRONT_EXPANSION.residents.target &&
-      this.getOperationalCount('microrayon') >= WATERFRONT_EXPANSION.homes.target
-    ) {
+      this.getOperationalCount('microrayon') >= WATERFRONT_EXPANSION.homes.target;
+  }
+
+  private checkDistrictGoal(checkpointDue = false): void {
+    const won = !this.districtEstablished && this.meetsVictoryConditions();
+    if (won) {
       this.districtEstablished = true;
-      this.emit('districtEstablished');
+      this.victoryDay = this.day;
     }
+    if (this.history && (won || checkpointDue)) this.captureCheckpoint();
+    if (won) this.emit('districtEstablished', this.victoryDay);
   }
 
   public getOrderProgress(order: DistrictOrder): number {
@@ -915,7 +925,12 @@ export class GameState {
     return { canPlace: true };
   }
 
-  public placeBuilding(type: BuildingType, gridX: number, gridZ: number): Building | null {
+  public placeBuilding(
+    type: BuildingType,
+    gridX: number,
+    gridZ: number,
+    describeMissing?: (building: Building) => readonly PipeType[]
+  ): Building | null {
     if (this.hasStreet(gridX, gridZ) || this.fixedSiteChecker?.(type, gridX, gridZ)) return null;
     // Deduct costs
     const cost = this.getEffectiveCost(type, { x: gridX, z: gridZ });
@@ -941,13 +956,18 @@ export class GameState {
     this.checkInlandHome();
     this.advanceOrders();
     this.checkInlandQuarter();
+    // Player placements provide the allocated utilities after the network settles.
+    // Include the journal entry in any checkpoint triggered by this action.
+    if (describeMissing) {
+      this.recordAction('built', type, { gridX, gridZ, buildingId: building.id, missing: describeMissing(building) });
+    }
     this.checkDistrictGoal();
     this.emit('resourceChange', this.resources);
 
     return building;
   }
 
-  public removeBuilding(buildingId: string): boolean {
+  public removeBuilding(buildingId: string, source?: 'player'): boolean {
     const index = this.buildings.findIndex((b) => b.id === buildingId);
     if (index === -1) return false;
 
@@ -956,6 +976,10 @@ export class GameState {
     this.settleSuppliedHomes();
     this.checkInlandHome();
     this.checkInlandQuarter();
+    if (source === 'player') {
+      this.recordAction('demolished', removed.type, { gridX: removed.gridX, gridZ: removed.gridZ, buildingId });
+    }
+    this.checkDistrictGoal();
     this.emit('resourceChange', this.resources);
     return true;
   }
@@ -995,7 +1019,6 @@ export class GameState {
       const newSeason = this.getSeason();
       if (prevSeason === 'winter' && newSeason === 'spring') this.heatRepairDays = null;
       this.advanceOrders();
-      this.checkDistrictGoal();
       this.advanceFieldSeason();
       this.calculateTrend();
 
@@ -1017,7 +1040,7 @@ export class GameState {
         this.recordAction('shortage', 'heat');
         this.emit('heatShortage');
       }
-      if (this.history && (this.day - 1) % CHECKPOINT_INTERVAL === 0) this.captureCheckpoint();
+      this.checkDistrictGoal((this.day - 1) % CHECKPOINT_INTERVAL === 0);
     }
   }
 
@@ -1290,6 +1313,7 @@ export class GameState {
     this.heatRepairDays = null;
     this.civicProject = null;
     this.districtEstablished = false;
+    this.victoryDay = null;
     this.inlandHomeConnected = false;
     this.streets.restore();
     this.inlandQuarterOpened = false;
@@ -1331,6 +1355,7 @@ export class GameState {
       heatRepairDays: this.heatRepairDays,
       civicProject: this.civicProject && { ...this.civicProject },
       districtEstablished: this.districtEstablished,
+      victoryDay: this.victoryDay,
       inlandHomeConnected: this.inlandHomeConnected,
       streets: this.streets.snapshot(),
       inlandQuarterOpened: this.inlandQuarterOpened,
@@ -1430,6 +1455,11 @@ export class GameState {
     return this.captureCheckpoint();
   }
 
+  public saveVictoryCheckpoint(): boolean {
+    if (this.gameOver || !this.districtEstablished) return false;
+    return this.history ? this.captureCheckpoint() : this.beginCheckpointHistory();
+  }
+
   public getCheckpoints(): SavePoint[] {
     try {
       const { history } = readHistory();
@@ -1513,6 +1543,7 @@ export class GameState {
       this.heatRepairDays = data.heatRepairDays ?? null;
       this.civicProject = data.civicProject ?? null;
       this.districtEstablished = data.districtEstablished ?? false;
+      this.victoryDay = data.victoryDay ?? null;
       this.inlandHomeConnected = data.inlandHomeConnected ?? false;
       this.streets.restore(data.streets);
       this.inlandQuarterOpened = data.inlandQuarterOpened ?? false;
@@ -1556,7 +1587,8 @@ export class GameState {
       this.emit('fieldSeasonChange', this.fieldSeason);
       this.emit('passengerRouteChange', this.passengerRoute);
       this.emit('streetsChange');
-      this.checkDistrictGoal();
+      // Old cities can have completed the waterfront before victory dates were recorded.
+      this.districtEstablished ||= this.meetsVictoryConditions();
       this.emit('resourceChange', this.resources);
       this.emit('seasonChange', {
         season: this.getSeason(),

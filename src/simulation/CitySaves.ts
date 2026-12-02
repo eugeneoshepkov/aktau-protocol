@@ -10,6 +10,7 @@ export interface SavePoint {
   source: 'manual' | 'checkpoint';
   day: number;
   population: number;
+  campaignWon: boolean;
   savedAt: number;
   waterRepairDays: number | null;
   heatRepairDays: number | null;
@@ -90,6 +91,7 @@ export function withCheckpoint(entries: Checkpoint[], city: CitySave): Checkpoin
 function point(source: SavePoint['source'], id: string, city: CitySave): SavePoint {
   return {
     source, id, day: city.day, population: city.resources.population, savedAt: city.savedAt ?? 0,
+    campaignWon: city.districtEstablished === true,
     waterRepairDays: city.waterRepairDays ?? null, heatRepairDays: city.heatRepairDays ?? null,
     manualFingerprint: source === 'manual' ? manualFingerprint(city) : undefined
   };

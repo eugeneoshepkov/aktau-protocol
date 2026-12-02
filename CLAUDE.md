@@ -6,7 +6,7 @@ A browser-based isometric city-builder/survival game set in Aktau, Kazakhstan (S
 
 **Setting:** 1958-1991 Mangyshlak Peninsula, where the BN-350 fast breeder reactor sustained 150,000 people by converting Caspian seawater into drinking water.
 
-**Goal:** Survive as long as possible by managing the delicate balance of resources without causing a nuclear meltdown, drought, or freezing the population.
+**Campaign goal** — Earn the district charter, commission a civic project, and supply five housing blocks with water and heat for a city of 250 residents. Winning unlocks continued free play.
 
 **Live:** https://aktau.eone.work/
 

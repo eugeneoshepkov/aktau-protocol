@@ -6,6 +6,7 @@ import type { BuildingManager } from '../managers/BuildingManager';
 import type { PipeManager } from '../managers/PipeManager';
 import { soundManager } from '../managers/SoundManager';
 import {
+  CHARTER_DAY,
   DISTRICT_ORDERS,
   CIVIC_PROJECTS,
   CIVIC_POWER_COST,
@@ -36,6 +37,7 @@ export class TutorialManager {
   private site: { type: BuildingType; x: number; z: number } | null = null;
   private readonly panelButton: HTMLButtonElement;
   private readonly details: HTMLElement;
+  private readonly campaignGoal: HTMLDetailsElement;
   private collapseTimer: number | undefined;
   private readonly locateButton: HTMLButtonElement;
   private readonly buildPanel: BuildPanel;
@@ -53,7 +55,8 @@ export class TutorialManager {
     buildings: BuildingManager,
     openSight: (id: SightId, readPress?: boolean) => void,
     showFirstOrder: boolean,
-    inlandExpansion: InlandExpansion
+    inlandExpansion: InlandExpansion,
+    openVictory: () => void
   ) {
     this.buildPanel = buildPanel;
     this.pipes = pipes;
@@ -63,6 +66,7 @@ export class TutorialManager {
       <button type="button" class="plan-summary" aria-expanded="true" aria-controls="plan-details">
         <span class="plan-kicker"><span class="plan-beacon"></span>${t('plan.label')}</span>
         <span class="plan-step"></span><span class="plan-chevron" aria-hidden="true"></span>
+        <span class="campaign-progress"></span>
       </button>
       <div id="plan-details">
         <div class="plan-objective">
@@ -76,13 +80,24 @@ export class TutorialManager {
         <p class="plan-description"></p>
         <div class="plan-track" aria-hidden="true"><span></span></div>
         <div class="plan-stats"><span class="plan-count"></span><span class="plan-grant"></span></div>
+        <div class="plan-projects" hidden></div>
+        <details class="campaign-goal">
+          <summary>${t('campaign.goal')}</summary>
+          <dl>
+            <dt>${t('campaign.orders')}</dt><dd data-goal="orders"></dd>
+            <dt>${t('campaign.spring')}</dt><dd data-goal="spring"></dd>
+            <dt>${t('campaign.project')}</dt><dd data-goal="project"></dd>
+            <dt>${t('campaign.homes')}</dt><dd data-goal="homes"></dd>
+            <dt>${t('hud.pop')}</dt><dd data-goal="residents"></dd>
+          </dl>
+        </details>
+        <button type="button" class="campaign-reopen" aria-haspopup="dialog" aria-controls="campaign-victory" hidden>${t('campaign.viewVictory')}</button>
         <section class="inland-expansion" aria-label="${t('street.chapter')}" hidden></section>
         <button type="button" id="harbor-open" aria-haspopup="dialog" aria-controls="harbor-dialog" hidden>
           <strong>${t('harbor.title')}</strong><small></small>
         </button>
         <p class="passenger-unlock">${t('bus.unlock')}</p>
         <div class="field-actions" hidden></div>
-        <div class="plan-projects" hidden></div>
         <div class="plan-landmark" hidden></div>
         <p class="plan-inland-goal" hidden>${t('plan.inland.goal')}</p>
         <div class="plan-reserves" hidden>
@@ -93,6 +108,9 @@ export class TutorialManager {
       </div>`;
     this.panelButton = this.panel.querySelector('button')!;
     this.details = this.panel.querySelector('#plan-details')!;
+    this.campaignGoal = this.panel.querySelector('.campaign-goal')!;
+    this.campaignGoal.addEventListener('toggle', () => this.scheduleCollapse());
+    this.panel.querySelector('.campaign-reopen')!.addEventListener('click', openVictory);
     this.panelButton.addEventListener('click', () => this.setExpanded(this.details.hidden));
     for (const event of ['pointermove', 'pointerdown', 'wheel', 'focusin', 'focusout']) {
       this.panel.addEventListener(event, () => this.scheduleCollapse(), { passive: true });
@@ -140,6 +158,7 @@ export class TutorialManager {
           feedbackManager.showToast(t('civic.noSite'), 'warning');
           return;
         }
+        if (gameState.isDistrictEstablished()) return;
         const project = gameState.getCivicProject()!;
         this.buildPanel.cancelSelection();
         const landmark = getTileCenter(project.gridX, project.gridZ);
@@ -227,10 +246,7 @@ export class TutorialManager {
       this.siteDirty = true;
       this.update();
     });
-    gameState.on('districtEstablished', () => {
-      feedbackManager.showToast(t('plan.established.title'), 'success');
-      soundManager.play('success');
-    });
+    gameState.on('districtEstablished', () => this.update());
     gameState.on('orderComplete', (data) => {
       const order = data as DistrictOrder;
       this.siteDirty = true;
@@ -253,12 +269,13 @@ export class TutorialManager {
     this.panelButton.setAttribute('aria-expanded', String(open));
     this.panel.classList.toggle('plan-collapsed', !open);
     this.details.hidden = !open;
+    if (!open) this.campaignGoal.open = false;
     this.scheduleCollapse();
   }
 
   private scheduleCollapse(): void {
     window.clearTimeout(this.collapseTimer);
-    if (this.details.hidden) return;
+    if (this.details.hidden || this.campaignGoal.open) return;
     this.collapseTimer = window.setTimeout(() => {
       if (this.panel.querySelector(':focus-visible')) return;
       if (document.querySelector('dialog[open]')) {
@@ -290,9 +307,28 @@ export class TutorialManager {
     const project = gameState.getCivicProject();
     const established = gameState.isDistrictEstablished();
     const chartered = completed === DISTRICT_ORDERS.length;
+    const homes = gameState.getOperationalCount('microrayon');
+    const residents = Math.floor(gameState.getResources().population);
+    const homeTarget = WATERFRONT_EXPANSION.homes.target;
+    const residentTarget = WATERFRONT_EXPANSION.residents.target;
+    const goal = this.campaignGoal;
+    if (established) goal.open = false;
+    goal.hidden = established;
+    this.panel.querySelector<HTMLButtonElement>('.campaign-reopen')!.hidden = !established;
+    if (!established) {
+      goal.querySelector('[data-goal="orders"]')!.textContent = `${completed}/${DISTRICT_ORDERS.length}`;
+      goal.querySelector('[data-goal="spring"]')!.textContent = t('plan.count.day', {
+        count: Math.min(gameState.getDay(), CHARTER_DAY), target: CHARTER_DAY
+      });
+      goal.querySelector('[data-goal="project"]')!.textContent = project
+        ? td(`civic.${project.kind}.name`)
+        : t(chartered ? 'campaign.choose' : 'campaign.afterCharter');
+      goal.querySelector('[data-goal="homes"]')!.textContent = `${homes}/${homeTarget}`;
+      goal.querySelector('[data-goal="residents"]')!.textContent = `${residents}/${residentTarget}`;
+    }
     const expanding = project && !established;
     const expansion =
-      expanding && gameState.getOperationalCount('microrayon') < WATERFRONT_EXPANSION.homes.target
+      expanding && homes < homeTarget
         ? WATERFRONT_EXPANSION.homes
         : WATERFRONT_EXPANSION.residents;
     const field = this.fieldPanel.update(established);
@@ -308,6 +344,14 @@ export class TutorialManager {
     const title = this.panel.querySelector('.plan-title')!;
     const text = field?.title ?? td(`plan.${key}.title`);
     if (title.textContent !== text) title.textContent = text;
+    const goalProgress = this.panel.querySelector('.campaign-progress')!;
+    let caption = t('campaign.progress', { residents, target: residentTarget });
+    if (established) caption = t('campaign.won');
+    else if (residents >= residentTarget) {
+      // A large city may still need to survive winter or commission its civic works.
+      caption = chartered && !project ? t('campaign.choose') : text;
+    }
+    if (goalProgress.textContent !== caption) goalProgress.textContent = caption;
     this.panelButton.title = text;
     this.panel.querySelector('.plan-description')!.textContent = field?.description ?? td(`plan.${key}.desc`);
     this.panel.querySelector<HTMLElement>('.plan-track')!.hidden = !order;

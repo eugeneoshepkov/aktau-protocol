@@ -23,6 +23,8 @@ export interface DistrictOrder {
   sites?: [number, number][];
 }
 
+export const CHARTER_DAY = 121;
+
 export const DISTRICT_ORDERS: DistrictOrder[] = [
   {
     id: 'homes',
@@ -63,7 +65,7 @@ export const DISTRICT_ORDERS: DistrictOrder[] = [
   {
     id: 'winter',
     measure: 'day',
-    target: 121
+    target: CHARTER_DAY
   }
 ];
 

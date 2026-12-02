@@ -19,7 +19,8 @@
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 7px;
+  column-gap: 7px;
+  row-gap: 2px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -59,6 +60,47 @@
 }
 .plan-step {
   color: #bdcac9;
+}
+.campaign-progress {
+  grid-column: 1 / -1;
+  color: #c7dbd5;
+  font: 600 12px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.campaign-goal,
+.campaign-reopen {
+  margin-top: 9px;
+  border-top: 1px solid #435154;
+}
+.campaign-goal summary {
+  padding: 8px 0;
+  color: #cbe2d8;
+  font: 600 13px/1.35 var(--sans);
+  cursor: pointer;
+}
+.campaign-goal dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 5px 10px;
+  margin: 0 0 9px;
+  font: 12px/1.4 var(--sans);
+}
+.campaign-goal dt { color: #c0cfcb; }
+.campaign-goal dd {
+  margin: 0;
+  max-width: 10em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.campaign-reopen {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #90ab9e;
+  border-radius: 3px;
+  background: #25433d;
+  color: #ebf4dd;
+  font: 650 13px var(--sans);
+  cursor: pointer;
 }
 .plan-chevron {
   border: solid #bdcac9;
@@ -224,11 +266,11 @@
 .district-plan [hidden] {
   display: none;
 }
-@media (max-height: 680px) {
-  #plan-details {
-    max-height: max(110px, calc(100dvh - 265px));
-    overflow-y: auto;
-  }
+body:not(.compact-city) #plan-details {
+  max-height: max(110px, calc(100dvh - var(--hud-height, 64px) - 170px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .plan-site {
   position: fixed;
@@ -346,7 +388,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.compact-city .plan-summary { min-height: 34px; }
+.compact-city .plan-summary { min-height: 44px; padding-block: 4px; }
+.compact-city .campaign-goal summary,
+.compact-city .campaign-reopen { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
 .compact-city .plan-objective { margin: 0 0 5px; min-height: 34px; }
 .compact-city .plan-title { font: 650 17px/1.15 var(--sans); }
 .compact-city .plan-locate { font-size: 13px; }
@@ -360,6 +404,7 @@
 }
 .district-plan.plan-collapsed .plan-summary {
   min-height: 38px;
-  gap: 10px;
+  column-gap: 10px;
+  padding-block: 5px;
 }
 .compact-city .district-plan.plan-collapsed .plan-summary { min-height: 44px; }

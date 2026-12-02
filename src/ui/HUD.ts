@@ -683,7 +683,7 @@ export class HUD {
         </figure>
         <section class="ending-letter">
           <header class="ending-header">
-            <span class="ending-kicker">${t('gameover.title')}</span>
+            <span class="ending-kicker">${t(gameState.isDistrictEstablished() ? 'gameover.freePlayEnded' : 'gameover.title')}</span>
             <span class="ending-postmark">${t('gameover.day', { day })}</span>
           </header>
           <h1 id="ending-title" tabindex="-1" autofocus>${t(`gameover.${reason}`)}</h1>

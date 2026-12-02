@@ -8,6 +8,7 @@ export class TickSystem {
   private isPaused: boolean = false;
   private onTickCallbacks: Array<() => void> = [];
   private readonly playbackListeners = new Set<() => void>();
+  private readonly modalsClosedListeners = new Set<() => void>();
   private openModalCount: number = 0;
   private wasPausedBeforeModal: boolean = false;
 
@@ -83,6 +84,11 @@ export class TickSystem {
     return this.openModalCount > 0;
   }
 
+  public onModalsClosed(listener: () => void): () => void {
+    this.modalsClosedListeners.add(listener);
+    return () => this.modalsClosedListeners.delete(listener);
+  }
+
   /**
    * Called when a modal opens. Pauses the game if not already paused by modal.
    */
@@ -100,10 +106,11 @@ export class TickSystem {
    * Called when a modal closes. Resumes only if game wasn't paused before modals opened.
    */
   public onModalClose(): void {
-    this.openModalCount = Math.max(0, this.openModalCount - 1);
-    if (this.openModalCount === 0 && !this.wasPausedBeforeModal) {
-      this.resume();
-    }
+    if (this.openModalCount === 0) return;
+    this.openModalCount--;
+    if (this.openModalCount > 0) return;
+    if (!this.wasPausedBeforeModal) this.resume();
+    this.modalsClosedListeners.forEach(listener => listener());
   }
 
   /**

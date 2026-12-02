@@ -1,7 +1,7 @@
 import { BUILDING_COSTS, GRID_SIZE, STARTING_RESOURCES, type Building, type Resources, type ReactorState } from '../types';
 import type { GridPosition } from '../grid/GridCoords';
 import { getTileTypeAt } from '../grid/TileTypes';
-import { DISTRICT_ORDERS, CIVIC_PROJECTS, fieldPhaseOn, overlapsSite, type CivicProject, type FieldSeason } from './DistrictPlan';
+import { CHARTER_DAY, DISTRICT_ORDERS, CIVIC_PROJECTS, fieldPhaseOn, overlapsSite, type CivicProject, type FieldSeason } from './DistrictPlan';
 import { HEAT_REPAIR_DAYS, WATER_REPAIR_DAYS, seasonOn } from './CityCalendar';
 import { HARBOR_UNLOCK_ORDERS, harborOffersOn, isHarborRun, type HarborRun } from './HarborRun';
 import { isPassengerRoute, type PassengerRoute } from './PassengerRoute';
@@ -27,6 +27,7 @@ export interface CitySave {
   actions?: unknown;
   civicProject?: CivicProject | null;
   districtEstablished?: boolean;
+  victoryDay?: number | null;
   inlandHomeConnected?: boolean;
   streets?: GridPosition[];
   inlandQuarterOpened?: boolean;
@@ -141,6 +142,8 @@ export function isCitySave(value: unknown): value is CitySave {
       (value.inlandQuarterOpened && (completedOrders ?? 0) < STREET_UNLOCK_ORDERS))) return false;
   if (value.districtEstablished !== undefined && typeof value.districtEstablished !== 'boolean')
     return false;
+  if (value.victoryDay != null && (!whole(value.victoryDay) || value.victoryDay < CHARTER_DAY ||
+      value.victoryDay > day || value.districtEstablished !== true)) return false;
   if (value.inlandHomeConnected !== undefined && typeof value.inlandHomeConnected !== 'boolean')
     return false;
   if (value.districtEstablished && !project) return false;

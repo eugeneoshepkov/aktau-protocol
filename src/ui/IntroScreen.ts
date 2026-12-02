@@ -32,7 +32,7 @@ export class IntroScreen {
         <div class="title-copy">
           <div class="title-genre">${t('menu.genre')}</div>
           <h1 id="game-title"><span>AKTAU</span><span>PROTOCOL</span></h1>
-          <p class="title-premise">${t('menu.premise')}</p>
+          <p class="title-premise">${t('campaign.premise')}</p>
           <div class="title-facts">
             <div class="title-fact-lines">
               ${menuFacts.map((fact, index) => `<p class="title-fact" aria-hidden="${index !== factIndex}">${t(`menu.fact.${fact}`)}</p>`).join('')}
@@ -96,7 +96,7 @@ export class IntroScreen {
     const refreshSaves = () => {
       resumePoint = getResumePoint();
       primaryAction.querySelector('span')!.textContent = resumePoint
-        ? `${t('menu.continue')} · ${t('saves.day', { day: resumePoint.day })}`
+        ? `${t(resumePoint.campaignWon ? 'saves.freePlay' : 'menu.continue')} · ${t('saves.day', { day: resumePoint.day })}`
         : t('menu.start');
       chooseSave.hidden = newCity.hidden = !resumePoint;
       if (newCityConfirm.open && !showReplacementWarning()) newCityConfirm.close();

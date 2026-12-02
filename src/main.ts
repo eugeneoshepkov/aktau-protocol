@@ -37,6 +37,7 @@ import { shoreAt } from './grid/TileTypes';
 import { TILE_SIZE } from './types';
 import { mountInlandStreets } from './models/InlandStreets';
 import { InlandExpansion } from './ui/InlandExpansion';
+import { mountCampaignVictory } from './ui/CampaignVictory';
 
 export async function initGame(resume: boolean, walk = false, selectedSave?: SavePoint): Promise<boolean> {
   musicManager.initialize();
@@ -335,11 +336,12 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
     }
   });
   const inlandExpansion = new InlandExpansion(buildPanel, pipeManager);
+  const victory = mountCampaignVictory(() => window.location.reload());
   new Chronicle();
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
     buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),
-    !resume && !walk, inlandExpansion
+    !resume && !walk, inlandExpansion, victory.open
   );
   const previewTouchLot = mountTouchPlacement(buildPanel, buildingManager, gridManager, pipeManager, camera, tutorial);
   sights.mountInvitation(document.querySelector('#plan-details')!);
