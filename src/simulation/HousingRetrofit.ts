@@ -1,0 +1,3 @@
+export const RETROFIT_UNLOCK_ORDERS = 4;
+export const RETROFIT_POWER_COST = 42;
+export const RETROFIT_HEAT_SAVINGS = 0.35;

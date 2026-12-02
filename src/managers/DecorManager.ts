@@ -1,12 +1,12 @@
-import {
-  AbstractMesh,
-  Color3,
-  Mesh,
-  Scene,
-  StandardMaterial,
-  VertexBuffer,
-  VertexData
-} from '@babylonjs/core';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { STREET_WIDTH } from '../models/InlandStreets';
+import { BOULEVARD_ROW } from '../simulation/StreetNetwork';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { CityModels, ModelParts } from '../models/CityModels';
 import { melovoyLighthouse, mountLighthouseBeacon, shevchenkoMonument } from '../models/ShevchenkoLandmarks';
 import { abayPalace } from '../models/AbayPalace';
@@ -21,6 +21,7 @@ import {
 } from '../models/NeighbourhoodScenes';
 import type { SightId } from '../ui/CitySights';
 import {
+  CARGO_PIER,
   foliage,
   glidingGull,
   harborLight,
@@ -29,9 +30,12 @@ import {
   marketHall,
   portOffice,
   quay,
+  tugFreight,
   workersBus
 } from '../models/Harbor';
 import { gameState, type Season } from '../simulation/GameState';
+import { HARBOR_TRAVEL_DAYS, HARBOR_UNLOCK_ORDERS, harborArrivalDay } from '../simulation/HarborRun';
+import { tickSystem } from '../simulation/TickSystem';
 import { seasonalCoast, snowOnRoofs } from '../engine/Seasons';
 import { GRID_SIZE } from '../types';
 import type { Building, TileType } from '../types';
@@ -88,7 +92,7 @@ class DecorManagerClass {
     };
 
     const dock = finish(quay(), 'harbor cargo pier');
-    place(dock, 32, 0, 8.8);
+    place(dock, CARGO_PIER.x, 0, CARGO_PIER.z);
     const tug = finish(harborTug(), 'harbor tug');
     place(tug, 30.95, 0, 7.42, -0.07);
     const light = finish(harborLight(), 'breakwater light');
@@ -147,9 +151,13 @@ class DecorManagerClass {
     });
     gull.onDisposeObservable.addOnce(() => scene.onBeforeRenderObservable.remove(glide));
 
-    // The harbor tug leaves its mooring, circles the breakwater, then returns.
-    // Its two fading wake lines follow the stern without extra water simulation.
+    // The unlocked tug stays at the pier between supply runs. The wake follows the stern.
     tug.unfreezeWorldMatrix();
+    const drums = finish(tugFreight(true), 'tug water drums', false);
+    const crates = finish(tugFreight(false), 'tug supply crates', false);
+    drums.parent = crates.parent = tug;
+    drums.setEnabled(false);
+    crates.setEnabled(false);
     const wake = new Mesh('harbor wake', scene);
     const wakeData = new VertexData();
     const wakePoints: number[] = [],
@@ -178,14 +186,44 @@ class DecorManagerClass {
     wake.isPickable = false;
     wake.parent = tug;
     let sailing = 0;
+    let voyage = gameState.getHarborRun();
+    let lastDay = gameState.getDay();
+    let dayFraction = 0;
     const sail = scene.onBeforeRenderObservable.add(() => {
-      sailing += Math.min(100, scene.getEngine().getDeltaTime()) * 0.00011;
+      const elapsed = Math.min(100, scene.getEngine().getDeltaTime());
+      const day = gameState.getDay();
+      const run = gameState.getHarborRun();
+      const harborOpen = gameState.getCompletedOrders() >= HARBOR_UNLOCK_ORDERS;
+      const underway = run !== null && day < harborArrivalDay(run);
+      let progress = 0;
+      if (!harborOpen) {
+        sailing += elapsed * 0.00011;
+      } else if (underway) {
+        if (day !== lastDay || run !== voyage) dayFraction = 0;
+        if (!tickSystem.isPausedState() && !gameState.isGameOver()) {
+          dayFraction = Math.min(1, dayFraction + elapsed / tickSystem.getTickRate());
+        }
+        progress = (day - run.departureDay + dayFraction) / HARBOR_TRAVEL_DAYS;
+        sailing = 2 * Math.PI * progress;
+      } else {
+        sailing = 0;
+      }
+      voyage = run;
+      lastDay = day;
+      const outboundWater = run?.cargo === 'batteries' && progress < 0.5;
+      const inboundWater = run?.cargo === 'water' && progress >= 0.5;
+      drums.setEnabled(underway && (outboundWater || inboundWater));
+      crates.setEnabled(underway && progress >= 0.5 && run.cargo !== 'water');
+      wake.setEnabled(!harborOpen || underway);
       const c = Math.cos(sailing),
         s = Math.sin(sailing);
       const x = 36.1 - 5.15 * c,
-        z = 5.19 + 2.23 * c - 1.48 * s;
+        // Supply runs moor at the seaward end to clear the pump lots beside the pier.
+        offshore = harborOpen ? 1.8 : 0,
+        radiusZ = 2.23 + offshore,
+        z = 5.19 - (harborOpen ? 0.75 : 0) - offshore + radiusZ * c - 1.48 * s;
       tug.position.set(x, 0.009 * Math.sin(sailing * 23), z);
-      tug.rotation.y = Math.atan2(5.15 * s, -2.23 * s - 1.48 * c);
+      tug.rotation.y = Math.atan2(5.15 * s, -radiusZ * s - 1.48 * c);
       tug.setEnabled(
         !gameState
           .getBuildings()
@@ -264,10 +302,15 @@ class DecorManagerClass {
       positions: Float32Array.from(mesh.getVerticesData(VertexBuffer.PositionKind)!),
       colors: Float32Array.from(mesh.getVerticesData(VertexBuffer.ColorKind)!)
     }));
+    const streetClutter = new Set<AbstractMesh>();
     const plant = (source: Mesh, x: number, y: number, z: number, angle: number, scale: number) => {
       const mesh = source.createInstance(source.name);
       place(mesh, x, y, z, angle, scale);
-      if (x >= 0 && x < GRID_SIZE && z >= 0 && z < GRID_SIZE) register(mesh, x, z);
+      if (x >= 0 && x < GRID_SIZE && z >= 0 && z < GRID_SIZE) {
+        register(mesh, x, z);
+        streetClutter.add(mesh);
+        mesh.onDisposeObservable.addOnce(() => streetClutter.delete(mesh));
+      }
     };
 
     // Planted windbreaks follow the street plan. The inner yards remain free to build.
@@ -316,7 +359,7 @@ class DecorManagerClass {
       }
     };
     boulevard(44.75, 14, 25.5, true);
-    boulevard(43, 18, 29, true);
+    boulevard(43, BOULEVARD_ROW, 29, true);
     boulevard(32.9, 14.58, 7.55, false);
     boulevard(42, 12.3, 11.55, false);
     boulevard(57.35, 17.26, 11.57, false);
@@ -419,6 +462,13 @@ class DecorManagerClass {
     gameState.setFixedSiteChecker((type, x, z) =>
       fixedStructures.some(mesh => library.overlapsLot(mesh.getBoundingInfo().boundingBox, type, x, z))
     );
+    gameState.setFixedStreetChecker((x, z) =>
+      fixedStructures.some(mesh => {
+        const bounds = mesh.getBoundingInfo().boundingBox;
+        return Math.abs(x + 0.5 - bounds.centerWorld.x) < STREET_WIDTH / 2 + bounds.extendSizeWorld.x &&
+          Math.abs(z + 0.5 - bounds.centerWorld.z) < STREET_WIDTH / 2 + bounds.extendSizeWorld.z;
+      })
+    );
     // Older saves may already have built here. Restore the scenery when the last obstruction goes.
     const syncSavedStructures = () => {
       const buildings = gameState.getBuildings();
@@ -436,10 +486,26 @@ class DecorManagerClass {
     gameState.on('buildingRemoved', syncSavedStructures);
     // Load emits civicProjectChange after restoring all buildings, including in cities without a project.
     gameState.on('civicProjectChange', syncSavedStructures);
+    const coveredVerge = new Set<AbstractMesh>();
+    const syncStreetVerge = () => {
+      for (const mesh of coveredVerge) if (!mesh.isDisposed()) mesh.isVisible = true;
+      coveredVerge.clear();
+      for (const { x, z } of gameState.getStreets()) {
+        for (const item of this.tileItems.get(x + z * GRID_SIZE) ?? []) {
+          if (!streetClutter.has(item)) continue;
+          item.isVisible = false;
+          coveredVerge.add(item);
+        }
+      }
+    };
+    gameState.on('streetsChange', syncStreetVerge);
+    syncStreetVerge();
     dock.onDisposeObservable.addOnce(() => {
       gameState.setFixedSiteChecker(undefined);
+      gameState.setFixedStreetChecker(undefined);
       gameState.off('buildingRemoved', syncSavedStructures);
       gameState.off('civicProjectChange', syncSavedStructures);
+      gameState.off('streetsChange', syncStreetVerge);
     });
 
     // Beyond the build boundary, the road continues past the existing Soviet town.

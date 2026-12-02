@@ -1,4 +1,11 @@
-import { Scene, ParticleSystem, Texture, Vector3, Color4, AbstractMesh, Mesh, ShaderMaterial } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { ParticleSystem } from '@babylonjs/core/Particles/particleSystem';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color4 } from '@babylonjs/core/Maths/math.color';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
 import { gameState } from '../simulation/GameState';
 import { TILE_SIZE, GRID_SIZE } from '../types';
 import type { Building, BuildingType } from '../types';

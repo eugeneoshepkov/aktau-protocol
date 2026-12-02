@@ -1,4 +1,7 @@
-import { Scene, PointerEventTypes, Vector3, Plane } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { PointerEventTypes } from '@babylonjs/core/Events/pointerEvents';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Plane } from '@babylonjs/core/Maths/math.plane';
 import { worldToGrid, isValidGridPosition } from '../grid/GridCoords';
 import type { GridPosition } from '../grid/GridCoords';
 import type { SightId } from '../ui/CitySights';

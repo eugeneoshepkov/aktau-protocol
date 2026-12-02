@@ -1,14 +1,12 @@
-import {
-  type BoundingBox,
-  Color3,
-  Matrix,
-  Mesh,
-  Quaternion,
-  Scene,
-  StandardMaterial,
-  Vector3,
-  VertexData
-} from '@babylonjs/core';
+import type { BoundingBox } from '@babylonjs/core/Culling/boundingBox';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/boxBuilder';
+import '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 import { CustomMaterial } from '@babylonjs/materials/custom/customMaterial';
 import type { BuildingType } from '../types';
 import type { CivicProjectKind } from '../simulation/DistrictPlan';
@@ -277,10 +275,10 @@ export function markKitchenWindow(pane: VertexData, id: number): void {
   for (let i = 3; i < colors.length; i += 4) colors[i] = (1 + id) / 64;
 }
 
-function housing(p: ModelParts, variant: number) {
+function housing(p: ModelParts, variant: number, weatherproofed: boolean) {
   const floors = [5, 7, 4][variant];
-  const wall = [limestone, '#e2c5a2', '#cbd0b9'][variant];
-  const accent = [teal, rust, '#507a85'][variant];
+  const wall = weatherproofed ? '#e5c494' : [limestone, '#e2c5a2', '#cbd0b9'][variant];
+  const accent = weatherproofed ? '#a65736' : [teal, rust, '#507a85'][variant];
   foundation(p, 1.51, 0.97);
   p.box(0, -0.1, 0.105, 1.35, 0.53, 0.15, shadow);
   for (let f = 0; f < floors; f++) {
@@ -310,15 +308,18 @@ function housing(p: ModelParts, variant: number) {
   for (let i = 0; i < floors - 1; i++) {
     p.box(0.691, -0.16 + (i % 2) * 0.075, 0.38 + i * 0.18, 0.014, 0.092, 0.105, white);
   }
-  p.box(0, 0.25, 0.106, 0.2, 0.23, 0.19, glass);
-  p.box(0, 0.25, 0.296, 0.28, 0.27, 0.034, accent);
+  p.box(0, 0.25, 0.106, weatherproofed ? 0.36 : 0.2, 0.23, 0.19, glass);
+  p.box(0, 0.25, 0.296, weatherproofed ? 0.43 : 0.28, 0.27, 0.034, accent);
   for (const x of [-0.53, 0.53]) {
     p.box(x, 0.37, 0.105, 0.26, 0.14, 0.055, concrete);
     p.cylinder(x, 0.37, 0.16, 0.17, 0.12, 0.12, '#768954', 8);
   }
 }
 
-const designs: Record<BuildingType | CivicProjectKind, (parts: ModelParts, variant: number) => void> = {
+const designs: Record<
+  BuildingType | CivicProjectKind,
+  (parts: ModelParts, variant: number, weatherproofed: boolean) => void
+> = {
   reactor,
   pump,
   distiller,
@@ -396,13 +397,13 @@ export class CityModels {
     for (const template of this.templates.values()) snowOnRoofs(template, snowy);
   }
 
-  private getTemplate(type: BuildingType | CivicProjectKind, variant: number): Mesh {
+  private getTemplate(type: BuildingType | CivicProjectKind, variant: number, weatherproofed = false): Mesh {
     const style = type === 'microrayon' ? Math.abs(Math.floor(variant)) % 3 : 0;
-    const key = type + style;
+    const key = type + style + (weatherproofed ? '-weatherproofed' : '');
     let template = this.templates.get(key);
     if (!template) {
       const parts = new ModelParts();
-      designs[type](parts, style);
+      designs[type](parts, style, weatherproofed);
       template = parts.finish('prototype-' + key, this.scene);
       template.material = type === 'microrayon' ? this.apartmentMaterial : this.material;
       snowOnRoofs(template, this.snowy);
@@ -424,8 +425,8 @@ export class CityModels {
     );
   }
 
-  create(type: BuildingType | CivicProjectKind, name: string, variant = 0): Mesh {
-    const mesh = this.getTemplate(type, variant).clone(name, null, true);
+  create(type: BuildingType | CivicProjectKind, name: string, variant = 0, weatherproofed = false): Mesh {
+    const mesh = this.getTemplate(type, variant, weatherproofed).clone(name, null, true);
     mesh.setEnabled(true);
     mesh.receiveShadows = true;
     return mesh;

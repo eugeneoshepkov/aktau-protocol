@@ -1,4 +1,7 @@
-import { Matrix, VertexData } from '@babylonjs/core';
+import { Matrix } from '@babylonjs/core/Maths/math.vector';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/polyhedronBuilder';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import type { ModelParts } from './CityModels';
 
 const shell = '#efe4c6';

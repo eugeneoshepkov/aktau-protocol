@@ -1,15 +1,19 @@
-import {
-  ArcRotateCamera,
-  Engine,
-  Scene,
-  HemisphericLight,
-  DirectionalLight,
-  ShadowGenerator,
-  Vector3,
-  Color4,
-  Color3
-} from '@babylonjs/core';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Color4, Color3 } from '@babylonjs/core/Maths/math.color';
+// Register the scene features used by the game without importing Babylon's root barrel.
+import '@babylonjs/core/Animations/animatable';
+import '@babylonjs/core/Culling/ray';
+import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent';
+import '@babylonjs/core/Meshes/instancedMesh';
+import '@babylonjs/core/Rendering/outlineRenderer';
 import { seasonalLight } from './Seasons';
+import { FrameBudget } from './FrameBudget';
 import type { Season } from '../simulation/GameState';
 
 const sunsetSky = Color3.FromHexString('#e4ad91');
@@ -29,6 +33,9 @@ export class GameEngine {
   private scene: Scene;
   private readonly skylight: HemisphericLight;
   private readonly sun: DirectionalLight;
+  private readonly shadows: ShadowGenerator;
+  private readonly fullShadowSize: number;
+  private frameBudget?: FrameBudget;
   private season?: Season;
   private readonly daySky = new Color3();
   private readonly daySun = new Color3();
@@ -67,8 +74,9 @@ export class GameEngine {
     sun.shadowFrustumSize = 60;
     sun.shadowMinZ = 1;
     sun.shadowMaxZ = 95;
-    const shadowSize = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
-    const shadows = new ShadowGenerator(shadowSize, sun);
+    this.fullShadowSize = window.matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
+    const shadows = new ShadowGenerator(this.fullShadowSize, sun);
+    this.shadows = shadows;
     shadows.usePercentageCloserFiltering = true;
     shadows.filteringQuality = ShadowGenerator.QUALITY_LOW;
     shadows.bias = 0.0002;
@@ -128,7 +136,21 @@ export class GameEngine {
   public startRenderLoop(): void {
     this.engine.runRenderLoop(() => {
       this.scene.render();
+      if (!this.frameBudget) return;
+      if (document.hidden) {
+        this.frameBudget.resetSample();
+        return;
+      }
+      const scale = this.frameBudget.sample(this.engine.getDeltaTime());
+      if (scale === undefined) return;
+      this.engine.setHardwareScalingLevel(scale);
+      const shadowSize = scale >= 1.5 ? this.fullShadowSize / 2 : this.fullShadowSize;
+      if (shadowSize !== this.shadows.mapSize) this.shadows.mapSize = shadowSize;
     });
+  }
+
+  public adaptRendering(): void {
+    this.frameBudget = new FrameBudget();
   }
 
   public dispose(): void {

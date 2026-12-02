@@ -1,4 +1,10 @@
-import { Matrix, Mesh, Quaternion, Vector3, VertexData } from '@babylonjs/core';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/sphereBuilder';
+import '@babylonjs/core/Meshes/Builders/ribbonBuilder';
+import '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
 import { ModelParts } from './CityModels';
 
 const limestone = '#d4cbb4';
@@ -7,6 +13,8 @@ const cream = '#e9dbb8';
 const oxide = '#b95b3c';
 const ochre = '#d98e42';
 const glass = '#4c757c';
+
+export const CARGO_PIER = { x: 32, z: 8.8 };
 
 export function glidingGull(): ModelParts {
   const bird = new ModelParts();
@@ -126,6 +134,22 @@ export function harborTug(): ModelParts {
   p.box(0.075, -0.77, 0.86, 0.15, 0.014, 0.12, oxide);
   for (const x of [-0.39, 0.39]) {
     for (const z of [-0.55, 0.03, 0.59]) p.box(x, z, 0.09, 0.075, 0.15, 0.15, '#3e4747');
+  }
+  return p;
+}
+
+export function tugFreight(drums: boolean): ModelParts {
+  const p = new ModelParts();
+  for (const z of [0.57, 0.79]) {
+    for (const x of [-0.11, 0.11]) {
+      if (drums) {
+        p.cylinder(x, z, 0.24, 0.165, 0.165, 0.19, '#78aeae', 8);
+        p.cylinder(x, z, 0.3, 0.171, 0.171, 0.028, '#e8e4cb', 8);
+      } else {
+        p.box(x, z, 0.24, 0.19, 0.174, 0.15, ochre);
+        p.box(x, z, 0.39, 0.19, 0.028, 0.01, cream);
+      }
+    }
   }
   return p;
 }

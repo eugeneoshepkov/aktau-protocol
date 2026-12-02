@@ -1,5 +1,7 @@
-import { Scene, SceneLoader, AbstractMesh, AssetContainer } from '@babylonjs/core';
-import '@babylonjs/loaders/glTF';
+import type { Scene } from '@babylonjs/core/scene';
+import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { TileType } from '../types';
 
 export interface ModelConfig {
@@ -152,6 +154,7 @@ class AssetManagerClass {
   }
 
   private async loadModelAsync(fullPath: string, filename: string): Promise<AssetContainer> {
+    await import('@babylonjs/loaders/glTF');
     const dirPath = fullPath.substring(0, fullPath.lastIndexOf('/') + 1);
     const file = fullPath.substring(fullPath.lastIndexOf('/') + 1);
 

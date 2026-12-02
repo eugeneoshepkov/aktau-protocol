@@ -1,4 +1,12 @@
-import { Color3, Constants, Matrix, Mesh, MeshBuilder, Quaternion, StandardMaterial, Vector3, VertexData } from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Constants } from '@babylonjs/core/Engines/constants';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import '@babylonjs/core/Meshes/Builders/ribbonBuilder';
 import { markKitchenWindow, ModelParts } from './CityModels';
 
 const shell = '#e4d6b7';
@@ -86,7 +94,7 @@ export function melovoyLighthouse(): ModelParts {
 // The lamp, shaft and glints are local to the roof. The landmark keeps its own bounds for the tour.
 export function mountLighthouseBeacon(lighthouse: Mesh): (brightness: number, dust: number) => void {
   const scene = lighthouse.getScene();
-  const glass = MeshBuilder.CreateCylinder('Melovoy lantern', {
+  const glass = CreateCylinder('Melovoy lantern', {
     height: 0.135, diameterBottom: 0.34, diameterTop: 0.354, tessellation: 8
   }, scene);
   glass.parent = lighthouse;

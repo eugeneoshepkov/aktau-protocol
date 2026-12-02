@@ -1,4 +1,8 @@
-import { Mesh, RawTexture, Scene, ShaderMaterial, Texture } from '@babylonjs/core';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture';
+import type { Scene } from '@babylonjs/core/scene';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 
 // The lowest part of a gust skims the kerbs. Its crest rolls up the sides of the flats.
 export function createBlowingSand(scene: Scene): Mesh {

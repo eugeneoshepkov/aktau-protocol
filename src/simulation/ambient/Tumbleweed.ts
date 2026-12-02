@@ -1,4 +1,5 @@
-import { AbstractMesh, Vector3 } from '@babylonjs/core';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { GRID_SIZE, TILE_SIZE } from '../../types';
 import type { GameState } from '../GameState';
 

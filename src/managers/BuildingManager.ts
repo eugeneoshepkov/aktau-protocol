@@ -1,13 +1,10 @@
-import {
-  Scene,
-  Mesh,
-  StandardMaterial,
-  Color3,
-  Vector3,
-  Animation,
-  EasingFunction,
-  BackEase
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Animation } from '@babylonjs/core/Animations/animation';
+import { EasingFunction, BackEase } from '@babylonjs/core/Animations/easing';
 import { gameState } from '../simulation/GameState';
 import { GridManager } from '../grid/GridManager';
 import { getTileCenter, type GridPosition } from '../grid/GridCoords';
@@ -35,7 +32,9 @@ export class BuildingManager {
   private highlightedBuildings = new Set<Mesh>();
   private highlightTimeout?: number;
   private selectedBuildingType: BuildingType | null = null;
-  private onSelectionChangeCallback?: (type: BuildingType | null, lot?: GridPosition) => void;
+  private onSelectionChangeCallback?: (
+    type: BuildingType | null, lot?: GridPosition, requireConfirmation?: boolean
+  ) => void;
   private demolishMode: boolean = false;
   private onDemolishModeChangeCallback: ((enabled: boolean) => void) | null = null;
 
@@ -56,6 +55,7 @@ export class BuildingManager {
     };
     gameState.on('buildingPlaced', this.handlePlacement);
     gameState.on('buildingRemoved', this.handleRemoval);
+    gameState.on('housingRetrofit', this.handleRetrofit);
     gameState.on('civicProjectChange', this.syncCivicProject);
     this.syncCivicProject();
   }
@@ -106,13 +106,13 @@ export class BuildingManager {
     this.ghostStyle = '';
   }
 
-  public selectBuildingType(type: BuildingType | null, lot?: GridPosition): void {
+  public selectBuildingType(type: BuildingType | null, lot?: GridPosition, requireConfirmation = false): void {
     this.selectedBuildingType = type;
     console.log(`Selected building: ${type ?? 'none'}`);
-    this.onSelectionChangeCallback?.(type, lot);
+    this.onSelectionChangeCallback?.(type, lot, requireConfirmation);
   }
 
-  public onSelectionChange(callback: (type: BuildingType | null, lot?: GridPosition) => void): void {
+  public onSelectionChange(callback: NonNullable<BuildingManager['onSelectionChangeCallback']>): void {
     this.onSelectionChangeCallback = callback;
   }
 
@@ -262,15 +262,24 @@ export class BuildingManager {
 
   private handlePlacement = (data: unknown): void => {
     this.placementFlow.clear();
+    this.createBuildingMesh(data as Building);
+  };
+
+  private handleRetrofit = (data: unknown): void => {
     const building = data as Building;
+    this.removeBuildingMesh(building.id);
+    this.createBuildingMesh(building);
+  };
+
+  private createBuildingMesh(building: Building): void {
     const { type, gridX, gridZ } = building;
-    const mesh = this.models.create(type, 'building_' + building.id, gridX * 5 + gridZ);
+    const mesh = this.models.create(type, 'building_' + building.id, gridX * 5 + gridZ, building.weatherproofed);
     this.positionModel(mesh, type, gridX, gridZ);
     mesh.metadata = { buildingId: building.id, gridX, gridZ };
     const shadowMap = this.scene.getLightByName('sunLight')?.getShadowGenerator()?.getShadowMap();
     shadowMap?.renderList?.push(mesh);
     this.meshes.set(building.id, mesh);
-  };
+  }
 
   private syncCivicProject = (): void => {
     this.civicMesh?.dispose();
@@ -291,13 +300,16 @@ export class BuildingManager {
 
   private handleRemoval = (data: unknown): void => {
     this.placementFlow.clear();
-    const { id } = data as Building;
+    this.removeBuildingMesh((data as Building).id);
+  };
+
+  private removeBuildingMesh(id: string): void {
     const mesh = this.meshes.get(id);
     if (!mesh) return;
     this.highlightedBuildings.delete(mesh);
     mesh.dispose();
     this.meshes.delete(id);
-  };
+  }
 
   public highlightBuildings(buildings: Building[]): void {
     this.clearHighlights();
@@ -322,6 +334,7 @@ export class BuildingManager {
     this.placementFlow.clear();
     gameState.off('buildingPlaced', this.handlePlacement);
     gameState.off('buildingRemoved', this.handleRemoval);
+    gameState.off('housingRetrofit', this.handleRetrofit);
     gameState.off('civicProjectChange', this.syncCivicProject);
     this.civicMesh?.dispose();
     decorManager.setCivicFootprint(null);

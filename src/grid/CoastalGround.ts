@@ -1,4 +1,8 @@
-import { Color3, DynamicTexture, Scene, StandardMaterial, Texture } from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 
 const shell = Color3.FromHexString('#e4d4b3');
 const sand = Color3.FromHexString('#d9c49c');

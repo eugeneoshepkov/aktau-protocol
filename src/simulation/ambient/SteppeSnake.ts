@@ -1,13 +1,11 @@
-import {
-  BoundingInfo,
-  Color3,
-  Mesh,
-  Scene,
-  StandardMaterial,
-  Vector3,
-  VertexBuffer,
-  VertexData
-} from '@babylonjs/core';
+import { BoundingInfo } from '@babylonjs/core/Culling/boundingInfo';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { LAND_Y } from '../../grid/TileTypes';
 
 const rings = 25,

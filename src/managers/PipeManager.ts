@@ -1,11 +1,9 @@
-import {
-  Scene,
-  Mesh,
-  MeshBuilder,
-  StandardMaterial,
-  Color3,
-  Vector3
-} from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { gameState } from '../simulation/GameState';
 import { getTileCenter } from '../grid/GridCoords';
 import type { Building, BuildingType } from '../types';
@@ -287,7 +285,7 @@ export class PipeManager {
         startPos.z + direction.z * t + lane.z
       );
 
-      const pipe = MeshBuilder.CreateCylinder(
+      const pipe = CreateCylinder(
         `preview_pipe_${this.previewPipes.length}`,
         {
           height: segmentLength,
@@ -637,7 +635,7 @@ export class PipeManager {
     const length = direction.length();
     const center = startPos.add(direction.scale(0.5));
 
-    const pipe = MeshBuilder.CreateCylinder(
+    const pipe = CreateCylinder(
       pipeId,
       {
         height: length,

@@ -1,13 +1,11 @@
-import {
-  Color3,
-  Matrix,
-  Mesh,
-  Quaternion,
-  Scene,
-  StandardMaterial,
-  Vector3,
-  VertexData
-} from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import '@babylonjs/core/Meshes/Builders/torusBuilder';
 import { SEA_Y } from '../../grid/TileTypes';
 import { ModelParts } from '../../models/CityModels';
 

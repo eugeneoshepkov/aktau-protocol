@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { getCameraInstance } from '../engine/Camera';
 import { t } from '../i18n';
 import { soundManager } from '../managers/SoundManager';

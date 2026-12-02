@@ -34,6 +34,8 @@ import { t } from './i18n';
 import { getTileCenter } from './grid/GridCoords';
 import { shoreAt } from './grid/TileTypes';
 import { TILE_SIZE } from './types';
+import { mountInlandStreets } from './models/InlandStreets';
+import { InlandExpansion } from './ui/InlandExpansion';
 
 export async function initGame(resume: boolean, walk = false): Promise<void> {
   musicManager.initialize();
@@ -124,8 +126,9 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
 
   const pipeManager = new PipeManager(scene);
   const buildingManager = new BuildingManager(scene, gridManager, pipeManager);
+  let inlandExpansion: InlandExpansion | undefined;
   const isPlacing = () =>
-    buildingManager.getSelectedBuildingType() !== null &&
+    (buildingManager.getSelectedBuildingType() !== null || inlandExpansion?.isActive() === true) &&
     !tickSystem.hasOpenModal() &&
     !gameState.isGameOver();
 
@@ -151,7 +154,7 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
     }
   }
   const ambientManager = new AmbientManager(scene);
-  await ambientManager.initialize();
+  mountInlandStreets(scene);
   const models = CityModels.forScene(scene);
   let elapsedSeconds = 0;
   let dusk = 0;
@@ -229,8 +232,17 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
 
   inputManager.setTileClickCallback((x, z, pointer) => {
     if (sights.isOpen() || tickSystem.hasOpenModal() || gameState.isGameOver()) return;
+    if (inlandExpansion?.isActive()) {
+      inlandExpansion.selectLot(x, z);
+      return;
+    }
     // Handle demolish mode first
     if (buildingManager.isDemolishMode()) {
+      if (gameState.hasStreet(x, z)) {
+        if (gameState.removeStreet(x, z)) soundManager.play('success');
+        else feedbackManager.showToast(t('street.keepAccess'), 'warning');
+        return;
+      }
       buildingManager.tryDemolishBuilding(x, z);
       return;
     }
@@ -305,11 +317,12 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
     buildingManager.highlightBuildings(buildings);
   });
   const buildPanel = new BuildPanel(buildingManager);
+  inlandExpansion = new InlandExpansion(buildPanel, gridManager, pipeManager, camera);
   new Chronicle();
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
     buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),
-    !restored && !walk
+    !restored && !walk, inlandExpansion
   );
   const previewTouchLot = mountTouchPlacement(buildPanel, buildingManager, gridManager, pipeManager, camera, tutorial);
   sights.mountInvitation(document.querySelector('#plan-details')!);
@@ -358,6 +371,9 @@ export async function initGame(resume: boolean, walk = false): Promise<void> {
 
   gameEngine.startRenderLoop();
   await scene.whenReadyAsync();
+  gameEngine.adaptRendering();
+  // The procedural wildlife is already active. Stream the optional tumbleweed afterward.
+  void ambientManager.initialize();
   if (walk) sights.openWalk();
   tickSystem.start();
   musicManager.play();

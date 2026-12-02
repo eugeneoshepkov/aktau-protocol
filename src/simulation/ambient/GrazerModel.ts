@@ -1,15 +1,13 @@
-import {
-  Bone,
-  Color3,
-  Matrix,
-  Mesh,
-  Quaternion,
-  Skeleton,
-  StandardMaterial,
-  Vector3,
-  VertexData,
-  type Scene
-} from '@babylonjs/core';
+import { Bone } from '@babylonjs/core/Bones/bone';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { Skeleton } from '@babylonjs/core/Bones/skeleton';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Scene } from '@babylonjs/core/scene';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import '@babylonjs/core/Meshes/Builders/cylinderBuilder';
 
 export type GrazerSpecies = 'camel' | 'horse';
 

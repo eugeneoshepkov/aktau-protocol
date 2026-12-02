@@ -1,4 +1,7 @@
-import { Color3, Mesh, Scene, VertexData } from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { shoreAt } from '../grid/TileTypes';
 
 type Point = [number, number, number];

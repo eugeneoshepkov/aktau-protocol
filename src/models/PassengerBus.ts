@@ -1,4 +1,6 @@
-import { BoundingBox, Vector3, type Mesh } from '@babylonjs/core';
+import { BoundingBox } from '@babylonjs/core/Culling/boundingBox';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { gameState } from '../simulation/GameState';
 import type {
   PassengerDestination,

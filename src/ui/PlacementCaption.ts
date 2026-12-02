@@ -1,4 +1,5 @@
-import { Matrix, type Scene, Vector3 } from '@babylonjs/core';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Scene } from '@babylonjs/core/scene';
 import type { PipeType } from '../config/ResourceFlow';
 import { getTileCenter } from '../grid/GridCoords';
 import { LAND_Y } from '../grid/TileTypes';

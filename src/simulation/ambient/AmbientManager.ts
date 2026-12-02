@@ -58,18 +58,19 @@ export class AmbientManager {
     gameState.on('buildingPlaced', this.markHabitatChanged);
     gameState.on('buildingRemoved', this.markHabitatChanged);
     gameState.on('civicProjectChange', this.markHabitatChanged);
+    gameState.on('streetsChange', this.markHabitatChanged);
     gameState.on('seasonChange', this.markHabitatChanged);
     this.scene.onDisposeObservable.addOnce(() => this.dispose());
   }
 
   public async initialize(): Promise<void> {
+    if (this.habitatChanged) this.refreshHabitat();
     const file = assetManager.getMiscAsset('tumbleweed');
     if (file) {
       const meshes = await assetManager.loadModel(file, assetManager.getBasePath('misc'));
       this.masterTumbleweed = meshes?.[0] ?? null;
       this.masterTumbleweed?.setEnabled(false);
     }
-    this.refreshHabitat();
   }
 
   private canRoam(range: Range, x: number, z: number): boolean {
@@ -121,6 +122,7 @@ export class AmbientManager {
       }
     };
     for (const site of gameState.getBuildings()) blockLot(site.gridX, site.gridZ);
+    for (const { x, z } of gameState.getStreets()) this.occupied[z * GRID_SIZE + x] = 1;
     const civic = gameState.getCivicProject();
     if (civic) blockLot(civic.gridX, civic.gridZ);
 
@@ -190,6 +192,7 @@ export class AmbientManager {
     gameState.off('buildingPlaced', this.markHabitatChanged);
     gameState.off('buildingRemoved', this.markHabitatChanged);
     gameState.off('civicProjectChange', this.markHabitatChanged);
+    gameState.off('streetsChange', this.markHabitatChanged);
     gameState.off('seasonChange', this.markHabitatChanged);
     for (const range of this.ranges) range.animal?.dispose();
     for (const tumbleweed of this.tumbleweeds) tumbleweed.dispose();

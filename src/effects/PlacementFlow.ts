@@ -1,11 +1,9 @@
-import {
-  Mesh,
-  Scene,
-  ShaderMaterial,
-  VertexData,
-  type Observer,
-  type Vector3
-} from '@babylonjs/core';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import type { Scene } from '@babylonjs/core/scene';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import type { Observer } from '@babylonjs/core/Misc/observable';
+import type { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { RESOURCE_FLOWS, type ResourceType } from '../config/ResourceFlow';
 import { getTileCenter } from '../grid/GridCoords';
 import { LAND_Y, SEA_Y } from '../grid/TileTypes';

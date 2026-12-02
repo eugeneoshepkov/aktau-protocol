@@ -1,4 +1,6 @@
-import { Color3, Mesh, VertexBuffer } from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
 import type { Season } from '../simulation/GameState';
 
 // A simulation day lasts a second. Give a walk through town its own unhurried evening.

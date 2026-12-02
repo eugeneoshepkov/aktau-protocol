@@ -32,6 +32,8 @@ You take charge of a working waterfront with 50 residents. Click **Build housing
 
 Two supplied homes also unlock the **first bus route** in the district plan. Choose a stop by the flats or the ice-cream kiosk. A bus to the Abay Palace of Culture adds one morale point per day. Service to MAEK brings an emergency shift home in seven days instead of ten. Once a crew takes the MAEK bus, it keeps that destination until the crew returns. Open the route in the plan to visit the terminus or change the service.
 
+Commission the second desalination line to open the **Harbor ledger** in the district plan. Each season, Aigul can take drinking water across the bay in exchange for charged batteries or use some of the city's power to bring home drinking water in spring and summer or boiler fuel in autumn and winter. Pay when you book and check the return date before counting on the cargo. The tug takes four game days, and the pier unloads only what fits in reserve.
+
 The top bar shows the day, residents and drinking water. Open **City status** for seawater, heat, power, core strain and morale. Urgent warnings appear on the map while you play.
 
 Choose **Walk through Shevchenko** on the title screen to step into the ice-cream queue. Summer opens the wooden bathing pier in the First Microrayon, autumn brings a day trip to the stone balls at Torysh, and winter brings a backwards film screening at the Chaika courtyard club. Each outing leaves something for your album. Turn a keepsake over to write your own memory. The album stays in this browser when you start a new city.
@@ -42,7 +44,11 @@ The ice-cream and film scenes draw on [childhood memories published by Lada.kz](
 
 ![The completed Shevchenko waterfront with five housing blocks and the BN-350 reactor hall](public/pictures/screenshots/waterfront.webp)
 
-Earn the district charter by expanding both supply lines, housing 180 residents, and reaching spring on day 121. Once four blocks are connected, emergency shifts let you spend surplus power on water or heat. After the charter, choose a waterfront reed garden to save household water or district heating works to cut heat demand. Connect a fifth housing block and settle 250 residents to complete the waterfront. You can keep building in free play or host the Melovoye research team when spring arrives.
+Earn the district charter by expanding both supply lines, housing 180 residents, and reaching spring on day 121. Once four blocks are connected, emergency shifts let you spend surplus power on water or heat. You can also open **City status → Winter retrofit** to weatherproof individual blocks. The housing crew fits new seals for 42 power per block, permanently cutting the block's heat demand by 35%. Look for the ochre panels and wider entrance on the map.
+
+Four connected blocks also open the **Inland extension** in the district plan. Lay road tiles for 6 power each, starting at the lower boulevard. Once a street reaches three tiles inland, housing alongside it costs 25% less. **Plan a roadside home** finds a supplied lot or suggests a utility main. Supply the first home with water and heat to welcome up to 25 residents and receive a works grant of up to 30 power. Extend or branch the street to open more lots.
+
+After the charter, choose a waterfront reed garden to save household water or district heating works to cut heat demand. Connect a fifth housing block and settle 250 residents to complete the waterfront. You can keep building in free play or host the Melovoye research team when spring arrives.
 
 For the optional field season, connect a sixth housing block. Send the waterfront’s reserve crew inland for ten days or keep it home and let the field team finish the trial in twenty. The trial unlocks a visit to the surface tower. Return just over a game year later to see where the ground settled beneath a pipe. The crew decision is fictional. The two sights are based on [a field researcher’s published account of Melovoye](https://www.ijsred.com/volume3/issue3/IJSRED-V3I3P169.pdf).
 
@@ -56,7 +62,7 @@ At the desalination works, open the press clippings to read about the town’s w
 
 Open the pipe network to check water and heat coverage independently. Select the day in the top bar to see current heat demand and the next season’s arrival.
 
-To expand inland, build a **Utility main** within five tiles of the starter reservoir, then place another up to five tiles farther on. The preview shows which services reach each site. A main can carry seawater to an inland distiller, drinking water to homes, and heat from a plant to either. The district plan marks the first inland home that receives both services beyond the reach of a plant.
+Build a **Utility main** within five tiles of the starter reservoir, then place another up to five tiles farther on. The preview shows which services reach each site. A main can carry seawater to an inland distiller, drinking water to homes, and heat from a plant to either.
 
 | Challenge | Consequence |
 |-----------|-------------|

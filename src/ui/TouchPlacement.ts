@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import type { BuildingManager } from '../managers/BuildingManager';
 import type { PipeManager } from '../managers/PipeManager';
 import { gameState } from '../simulation/GameState';
+import { STREET_HOME_DISCOUNT } from '../simulation/StreetNetwork';
 import { tickSystem } from '../simulation/TickSystem';
 import type { BuildPanel, TouchPlacementPreview } from './BuildPanel';
 import { feedbackManager } from './FeedbackManager';
@@ -26,10 +27,10 @@ export function mountTouchPlacement(
   document.addEventListener('pointerdown', event => {
     touchInput = event.pointerType === 'touch' || event.pointerType === 'pen';
   }, true);
-  buildings.onSelectionChange((type, guidedLot) => {
+  buildings.onSelectionChange((type, guidedLot, requireConfirmation) => {
     clearMeshes();
     lot = null;
-    if (!type || !touchInput) {
+    if (!type || (!touchInput && !requireConfirmation)) {
       panel.setTouchPreview(null);
       return;
     }
@@ -59,6 +60,7 @@ export function mountTouchPlacement(
   gameState.on('buildingPlaced', updateNetwork);
   gameState.on('buildingRemoved', updateNetwork);
   gameState.on('civicProjectChange', updateNetwork);
+  gameState.on('streetsChange', updateNetwork);
   const cancel = () => { if (panel.hasTouchPreview()) panel.cancelSelection(); };
   gameState.on('gameOver', cancel);
   gameState.on('cityLoaded', cancel);
@@ -92,6 +94,9 @@ export function mountTouchPlacement(
         pipes.hideConnectionPreview();
       }
       if (check?.reason) preview.status = feedbackManager.getFriendlyErrorMessage(check.reason, type);
+      else if (type === 'microrayon' && gameState.hasInlandFrontage(lot.x, lot.z)) {
+        preview.status = t('street.homeDiscount', { percent: STREET_HOME_DISCOUNT * 100 });
+      }
     }
     panel.setTouchPreview(preview);
   }

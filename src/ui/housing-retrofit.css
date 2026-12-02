@@ -1,0 +1,151 @@
+#retrofit-open {
+  width: 100%;
+  margin: 4px 0 7px;
+  padding: 8px 10px;
+  min-height: 44px;
+  border: 1px solid #927460;
+  border-radius: 3px;
+  background: #472e26;
+  color: #ffead0;
+  text-align: left;
+  font: 650 14px/1.3 var(--sans);
+  cursor: pointer;
+}
+
+#retrofit-open span {
+  float: right;
+}
+
+#retrofit-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 26px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #a48d72;
+  border-radius: 7px;
+  background: #f3ead6;
+  color: #372b23;
+  font: 15px/1.4 var(--sans);
+}
+
+#retrofit-dialog::backdrop {
+  background: #16232ca8;
+}
+
+#retrofit-dialog header {
+  position: relative;
+  display: flex;
+  align-items: end;
+  min-height: clamp(68px, 16dvh, 124px);
+  background:
+    linear-gradient(0deg, #211c1de8, transparent),
+    url('/pictures/chronicle/survive-winter.webp') center 53% / cover;
+  color: #fff3da;
+}
+
+#retrofit-dialog h2 {
+  margin: 0;
+  padding: 12px 58px 12px 16px;
+  font-size: 26px;
+}
+
+.retrofit-close {
+  position: absolute;
+  inset: 6px 6px auto auto;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid #dbcebd;
+  border-radius: 3px;
+  background: #38291fee;
+  color: #fff3da;
+  cursor: pointer;
+}
+
+.retrofit-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.retrofit-board {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px 16px;
+}
+
+.retrofit-board p {
+  margin: 0;
+}
+
+.retrofit-note {
+  border-left: 2px solid #a95f41;
+  padding-left: 10px;
+}
+
+.retrofit-balance {
+  color: #695243;
+  font: 12px/1.4 var(--mono);
+}
+
+.retrofit-homes {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.retrofit-homes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, auto);
+  align-items: center;
+  gap: 7px;
+  padding: 6px;
+  border-top: 1px solid #bdab95;
+}
+
+.retrofit-homes button {
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid #967558;
+  border-radius: 3px;
+  background: #faf3e6;
+  color: #493328;
+  font: 650 13px/1.25 var(--sans);
+  cursor: pointer;
+}
+
+.retrofit-homes .retrofit-fit:enabled {
+  border-color: #783e2d;
+  background: #783e2d;
+  color: #fff6e6;
+}
+
+.retrofit-homes button:disabled {
+  border-color: #b6a58f;
+  background: transparent;
+  cursor: default;
+}
+
+#retrofit-dialog button:focus-visible {
+  outline: 2px solid #985438;
+  outline-offset: 2px;
+}
+
+#retrofit-dialog .retrofit-close:focus-visible {
+  outline-color: #fff3da;
+  outline-offset: -5px;
+}
+
+@media (max-width: 470px) {
+  .retrofit-homes li {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .retrofit-homes strong {
+    grid-column: 1 / -1;
+  }
+}

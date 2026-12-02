@@ -1,4 +1,4 @@
-import { type Mesh, type Scene } from '@babylonjs/core';
+import type { Mesh, Scene } from '@babylonjs/core';
 import { LAND_Y } from '../../grid/TileTypes';
 import { createGrazerModel, type GrazerSpecies } from './GrazerModel';
 

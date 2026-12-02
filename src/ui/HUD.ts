@@ -8,6 +8,7 @@ import { currentCityReport, downloadCityReport, rememberCityReport } from './cit
 import { ICONS, icon } from './Icons';
 import type { Building, GameOverReason, Resources } from '../types';
 import { t, td, type TranslationKey } from '../i18n';
+import { mountHousingRetrofit } from './HousingRetrofitPanel';
 
 // Tooltip content for each HUD resource
 type HudTooltipKey = 'population' | 'freshWater';
@@ -38,6 +39,11 @@ export class HUD {
     this.pipes = pipes;
     this.container = this.createHUD();
     document.body.appendChild(this.container);
+    mountHousingRetrofit(
+      this.container.querySelector('#retrofit-open')!,
+      this.container.querySelector('#city-status')!,
+      showOnMap
+    );
 
     // Create tooltip element
     this.tooltip = this.createTooltip();
@@ -222,6 +228,7 @@ export class HUD {
           <button type="button" class="hud-button" aria-label="${t('menu.close')}" popovertarget="city-status" popovertargetaction="hide" autofocus>${icon('close')}</button>
         </header>
         <div id="city-issues" hidden><h3>${t('hud.issues')}</h3><ul></ul></div>
+        <button type="button" id="retrofit-open" aria-haspopup="dialog" aria-controls="retrofit-dialog" hidden>${t('retrofit.title')} <span aria-hidden="true">→</span></button>
         ${readings.map(([key, symbol, label]) => `
           <div class="hud-reading">
             <span class="reading-label"><span class="icon-wrap icon-${symbol}">${ICONS[symbol]}</span> ${t(label)}</span>

@@ -1,4 +1,5 @@
-import { Matrix, Scene, Vector3 } from '@babylonjs/core';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Scene } from '@babylonjs/core/scene';
 import { getTileCenter } from '../grid/GridCoords';
 import { findBuildableLot } from '../grid/BuildingLots';
 import type { BuildingManager } from '../managers/BuildingManager';
@@ -21,6 +22,8 @@ import { compactCityScreen, type BuildPanel } from './BuildPanel';
 import { feedbackManager } from './FeedbackManager';
 import { FieldSeasonPanel } from './FieldSeasonPanel';
 import { PassengerRoutePanel } from './PassengerRoutePanel';
+import { HarborPanel } from './HarborPanel';
+import type { InlandExpansion } from './InlandExpansion';
 import type { SightId } from './CitySights';
 import { t, td } from '../i18n';
 import './district-plan.css';
@@ -41,6 +44,7 @@ export class TutorialManager {
   private siteDirty = true;
   private readonly fieldPanel: FieldSeasonPanel;
   private readonly passengerPanel: PassengerRoutePanel;
+  private readonly harborPanel: HarborPanel;
 
   constructor(
     buildPanel: BuildPanel,
@@ -48,7 +52,8 @@ export class TutorialManager {
     pipes: PipeManager,
     buildings: BuildingManager,
     openSight: (id: SightId, readPress?: boolean) => void,
-    showFirstOrder: boolean
+    showFirstOrder: boolean,
+    inlandExpansion: InlandExpansion
   ) {
     this.buildPanel = buildPanel;
     this.pipes = pipes;
@@ -71,6 +76,10 @@ export class TutorialManager {
         <p class="plan-description"></p>
         <div class="plan-track" aria-hidden="true"><span></span></div>
         <div class="plan-stats"><span class="plan-count"></span><span class="plan-grant"></span></div>
+        <section class="inland-expansion" aria-label="${t('street.chapter')}" hidden></section>
+        <button type="button" id="harbor-open" aria-haspopup="dialog" aria-controls="harbor-dialog" hidden>
+          <strong>${t('harbor.title')}</strong><small></small>
+        </button>
         <p class="passenger-unlock">${t('bus.unlock')}</p>
         <div class="field-actions" hidden></div>
         <div class="plan-projects" hidden></div>
@@ -89,6 +98,11 @@ export class TutorialManager {
       this.panel.addEventListener(event, () => this.scheduleCollapse(), { passive: true });
     }
     this.setExpanded(showFirstOrder && !compactCityScreen.matches);
+    const expansion = this.panel.querySelector<HTMLElement>('.inland-expansion')!;
+    inlandExpansion.mountPlan(expansion, () => {
+      this.setExpanded(true);
+      expansion.querySelector('button')?.focus();
+    });
 
     this.passengerPanel = new PassengerRoutePanel(
       this.panel.querySelector('#passenger-route-open')!, this.panel.querySelector('.passenger-unlock')!,
@@ -97,6 +111,10 @@ export class TutorialManager {
         this.setExpanded(false);
       }
     );
+    this.harborPanel = new HarborPanel(this.panel.querySelector('#harbor-open')!, () => {
+      this.buildPanel.cancelSelection();
+      this.setExpanded(false);
+    });
 
     const focusLot = () => {
       const site = this.site;
@@ -203,6 +221,7 @@ export class TutorialManager {
     gameState.on('gameOver', () => {
       this.site = null;
       this.marker.hidden = this.locateButton.hidden = true;
+      this.harborPanel.update();
     });
     gameState.on('civicProjectChange', () => {
       this.siteDirty = true;
@@ -266,9 +285,11 @@ export class TutorialManager {
   private update(): void {
     const completed = gameState.getCompletedOrders();
     this.passengerPanel.update();
+    this.harborPanel.update();
     const inland = gameState.hasConnectedInlandHome();
-    this.panel.querySelector<HTMLElement>('.plan-inland-goal')!.hidden = completed < 1 || inland;
-    this.panel.querySelector<HTMLElement>('.plan-inland-earned')!.hidden = !inland;
+    const roadsOpen = gameState.canBuildStreets();
+    this.panel.querySelector<HTMLElement>('.plan-inland-goal')!.hidden = completed < 1 || inland || roadsOpen;
+    this.panel.querySelector<HTMLElement>('.plan-inland-earned')!.hidden = !inland || roadsOpen;
     const project = gameState.getCivicProject();
     const established = gameState.isDistrictEstablished();
     const chartered = completed === DISTRICT_ORDERS.length;

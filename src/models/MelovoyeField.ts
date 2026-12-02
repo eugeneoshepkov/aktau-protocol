@@ -1,4 +1,4 @@
-import { VertexData } from '@babylonjs/core';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { ModelParts } from './CityModels';
 
 const iron = '#404c4b';

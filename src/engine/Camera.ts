@@ -1,4 +1,12 @@
-import { ArcRotateCamera, ArcRotateCameraPointersInput, Plane, Vector3, Scene, Animation, EasingFunction, CubicEase, type AbstractMesh, type PointerTouch } from '@babylonjs/core';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { ArcRotateCameraPointersInput } from '@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput';
+import { Plane } from '@babylonjs/core/Maths/math.plane';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import type { Scene } from '@babylonjs/core/scene';
+import { Animation } from '@babylonjs/core/Animations/animation';
+import { EasingFunction, CubicEase } from '@babylonjs/core/Animations/easing';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
+import type { PointerTouch } from '@babylonjs/core/Events/pointerEvents';
 import {
   ISOMETRIC_ALPHA,
   ISOMETRIC_BETA,
@@ -171,7 +179,13 @@ export class IsometricCamera {
   }
 
   private processKeyboardInput(): void {
+    if (this.keysPressed.size === 0) {
+      this.clampCameraTarget();
+      return;
+    }
     const target = this.camera.target.clone();
+    const frameScale = Math.min(3, this.scene.getEngine().getDeltaTime() / (1000 / 60));
+    const pan = this.PAN_SPEED * frameScale;
 
     let moved = false;
 
@@ -188,23 +202,23 @@ export class IsometricCamera {
 
     // WASD: Screen-space panning (like dragging)
     if (this.keysPressed.has('w')) {
-      target.x += upX * this.PAN_SPEED;
-      target.z += upZ * this.PAN_SPEED;
+      target.x += upX * pan;
+      target.z += upZ * pan;
       moved = true;
     }
     if (this.keysPressed.has('s')) {
-      target.x -= upX * this.PAN_SPEED;
-      target.z -= upZ * this.PAN_SPEED;
+      target.x -= upX * pan;
+      target.z -= upZ * pan;
       moved = true;
     }
     if (this.keysPressed.has('a')) {
-      target.x -= rightX * this.PAN_SPEED;
-      target.z -= rightZ * this.PAN_SPEED;
+      target.x -= rightX * pan;
+      target.z -= rightZ * pan;
       moved = true;
     }
     if (this.keysPressed.has('d')) {
-      target.x += rightX * this.PAN_SPEED;
-      target.z += rightZ * this.PAN_SPEED;
+      target.x += rightX * pan;
+      target.z += rightZ * pan;
       moved = true;
     }
 
@@ -232,10 +246,10 @@ export class IsometricCamera {
     this.clampCameraTarget();
 
     if (this.keysPressed.has('q')) {
-      this.camera.alpha -= this.ROTATION_SPEED;
+      this.camera.alpha -= this.ROTATION_SPEED * frameScale;
     }
     if (this.keysPressed.has('e')) {
-      this.camera.alpha += this.ROTATION_SPEED;
+      this.camera.alpha += this.ROTATION_SPEED * frameScale;
     }
   }
 

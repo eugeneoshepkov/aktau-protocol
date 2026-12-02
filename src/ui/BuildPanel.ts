@@ -4,6 +4,7 @@ import { ICONS } from './Icons';
 import { soundManager } from '../managers/SoundManager';
 import { gameState } from '../simulation/GameState';
 import { tickSystem } from '../simulation/TickSystem';
+import { STREET_POWER_COST } from '../simulation/StreetNetwork';
 import { BUILDING_SCALING_LIMITS, type BuildingType } from '../types';
 import type { GridPosition } from '../grid/GridCoords';
 import { t, td } from '../i18n';
@@ -13,7 +14,7 @@ export const compactCityScreen = window.matchMedia(
 );
 
 export interface TouchPlacementPreview {
-  type: BuildingType;
+  type: BuildingType | 'road';
   suggested: boolean;
   canBuild: boolean;
   status?: string;
@@ -58,6 +59,9 @@ export class BuildPanel {
   private readonly previewTitle = document.createElement('strong');
   private readonly previewStatus = document.createElement('p');
   private readonly confirm = document.createElement('button');
+  private readonly roadButton = document.createElement('button');
+  private endRoadPlacement?: () => void;
+  private confirmRoadPlacement?: () => boolean;
   private buttons: Map<BuildingType, HTMLButtonElement> = new Map();
   private demolishButton: HTMLButtonElement | null = null;
 
@@ -251,6 +255,17 @@ export class BuildPanel {
     });
 
     // Add separator
+    this.roadButton.type = 'button';
+    this.roadButton.id = 'build-street';
+    this.roadButton.className = 'build-button';
+    this.roadButton.hidden = true;
+    this.roadButton.setAttribute('aria-pressed', 'false');
+    this.roadButton.innerHTML = `
+      <span class="road-icon" aria-hidden="true"></span>
+      <span class="build-name">${t('street.tool')}</span>
+      <span class="build-cost"><span class="cost-item"><span class="icon-wrap cost-icon">${this.getResourceIcon('electricity')}</span>${STREET_POWER_COST}</span></span>`;
+    buttonContainer.appendChild(this.roadButton);
+
     const separator = document.createElement('div');
     separator.className = 'build-separator';
     buttonContainer.appendChild(separator);
@@ -347,7 +362,8 @@ export class BuildPanel {
     else this.selectBuilding(type);
   }
 
-  public selectBuilding(type: BuildingType, lot?: GridPosition): void {
+  public selectBuilding(type: BuildingType, lot?: GridPosition, requireConfirmation = false): void {
+    this.endRoadPlacement?.();
     // Exit demolish mode when selecting a building
     if (this.buildingManager.isDemolishMode()) {
       this.buildingManager.setDemolishMode(false);
@@ -364,7 +380,7 @@ export class BuildPanel {
 
     this.openPalette(false);
     this.setPanelTitle(td(`build.site.${type}`));
-    this.buildingManager.selectBuildingType(type, lot);
+    this.buildingManager.selectBuildingType(type, lot, requireConfirmation);
     this.container.classList.add('building-selected');
   }
 
@@ -383,6 +399,7 @@ export class BuildPanel {
   }
 
   public cancelSelection(): void {
+    this.endRoadPlacement?.();
     for (const btn of this.buttons.values()) {
       btn.setAttribute('aria-pressed', 'false');
       btn.classList.remove('selected');
@@ -397,9 +414,12 @@ export class BuildPanel {
     document.body.classList.toggle('previewing-lot', preview !== null);
     this.confirm.disabled = !preview?.canBuild;
     if (!preview) return;
-    const building = td(`build.${preview.type}`);
+    const type = preview.type;
+    const road = type === 'road';
+    this.confirm.textContent = t(road ? 'street.lay' : 'build.preview.confirm');
+    const building = road ? t('street.tool') : td(`build.${type}`);
     this.previewTitle.textContent = preview.suggested ? t('build.preview.suggested', { building }) : building;
-    this.previewStatus.innerHTML = preview.connections ? connectionLabels(preview.type, preview.connections) : '';
+    this.previewStatus.innerHTML = !road && preview.connections ? connectionLabels(type, preview.connections) : '';
     if (preview.status) this.previewStatus.append(document.createTextNode(preview.status));
   }
 
@@ -408,7 +428,29 @@ export class BuildPanel {
   }
 
   public onConfirmPlacement(callback: () => void): void {
-    this.confirm.onclick = callback;
+    this.confirm.onclick = () => {
+      if (!this.confirmRoadPlacement?.()) callback();
+    };
+  }
+
+  public mountRoadTool(select: () => void, clear: () => void, confirm: () => boolean): void {
+    this.roadButton.addEventListener('click', select);
+    this.endRoadPlacement = clear;
+    this.confirmRoadPlacement = confirm;
+    const update = () => { this.roadButton.hidden = !gameState.canBuildStreets(); };
+    gameState.on('orderComplete', update);
+    gameState.on('cityLoaded', update);
+    gameState.on('gameOver', update);
+    update();
+  }
+
+  public setRoadPreview(preview: TouchPlacementPreview | null): void {
+    this.roadButton.setAttribute('aria-pressed', String(preview !== null));
+    this.roadButton.classList.toggle('selected', preview !== null);
+    this.container.classList.toggle('building-selected', preview !== null);
+    this.setPanelTitle(t(preview ? 'street.tool' : 'build.title'));
+    this.openPalette(false);
+    this.setTouchPreview(preview);
   }
 
   private setPanelTitle(text: string): void {

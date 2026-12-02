@@ -1,17 +1,15 @@
-import {
-  Color3,
-  DirectionalLight,
-  DynamicTexture,
-  Mesh,
-  MeshBuilder,
-  Scene,
-  ShaderMaterial,
-  StandardMaterial,
-  Texture,
-  Vector3,
-  VertexBuffer,
-  VertexData
-} from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder';
+import type { Scene } from '@babylonjs/core/scene';
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import { GRID_SIZE, TILE_SIZE } from '../types';
 import type { TileType } from '../types';
 import { generateTileMap, LAND_Y, SEA_Y, shoreAt } from './TileTypes';
@@ -122,7 +120,7 @@ export class GridManager {
     this.water = this.createWater();
     this.survey = this.createSurvey();
 
-    this.highlight = MeshBuilder.CreateGround(
+    this.highlight = CreateGround(
       'selection tile',
       { width: TILE_SIZE, height: TILE_SIZE },
       this.scene

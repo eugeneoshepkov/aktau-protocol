@@ -1,4 +1,7 @@
-import { Scene, PostProcess, Effect, Camera } from '@babylonjs/core';
+import type { Scene } from '@babylonjs/core/scene';
+import { PostProcess } from '@babylonjs/core/PostProcesses/postProcess';
+import { Effect } from '@babylonjs/core/Materials/effect';
+import type { Camera } from '@babylonjs/core/Cameras/camera';
 
 const FROST_VIGNETTE_FRAGMENT_SHADER = `
 precision highp float;

@@ -1,14 +1,15 @@
-import {
-  Color3,
-  DynamicTexture,
-  Matrix,
-  Mesh,
-  MeshBuilder,
-  Quaternion,
-  StandardMaterial,
-  Vector3,
-  VertexData
-} from '@babylonjs/core';
+import { Color3 } from '@babylonjs/core/Maths/math.color';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { CreatePlane } from '@babylonjs/core/Meshes/Builders/planeBuilder';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
+import '@babylonjs/core/Meshes/Builders/icoSphereBuilder';
+import '@babylonjs/core/Meshes/Builders/boxBuilder';
+import '@babylonjs/core/Meshes/Builders/torusBuilder';
+import '@babylonjs/core/Meshes/Builders/ribbonBuilder';
+import '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { ModelParts } from './CityModels';
 
 const cream = '#f7e6c4';
@@ -470,7 +471,7 @@ export function enamelSign(
   material.diffuseTexture = texture;
   material.emissiveColor.set(0.2, 0.2, 0.2);
   material.specularColor = Color3.Black();
-  const sign = MeshBuilder.CreatePlane(word, { width, height }, scene);
+  const sign = CreatePlane(word, { width, height }, scene);
   sign.parent = parent;
   sign.position.set(x, y, z);
   sign.rotation.y = Math.PI;
