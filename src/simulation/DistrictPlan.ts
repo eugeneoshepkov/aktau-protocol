@@ -25,7 +25,7 @@ export interface DistrictOrder {
 
 export const CHARTER_DAY = 121;
 
-export const DISTRICT_ORDERS: DistrictOrder[] = [
+export const FIRST_SHIFT_ORDERS = [
   {
     id: 'homes',
     measure: 'microrayon',
@@ -46,7 +46,11 @@ export const DISTRICT_ORDERS: DistrictOrder[] = [
     target: 2,
     reward: { resource: 'freshWater', amount: 40 },
     sites: [[40, 9]]
-  },
+  }
+] satisfies DistrictOrder[];
+
+export const DISTRICT_ORDERS: DistrictOrder[] = [
+  ...FIRST_SHIFT_ORDERS,
   {
     id: 'district',
     measure: 'microrayon',

@@ -18,6 +18,7 @@ export interface CitySave {
   buildingIdCounter?: number;
   starterBuildingCount?: number;
   completedOrders?: number;
+  firstShift?: boolean;
   nextDispatchDay?: number;
   passengerRoute?: PassengerRoute | null;
   passengerDestinationLockedUntil?: number | null;
@@ -74,6 +75,7 @@ export function isCitySave(value: unknown): value is CitySave {
     (!whole(completedOrders) || completedOrders > DISTRICT_ORDERS.length)
   )
     return false;
+  if (value.firstShift !== undefined && typeof value.firstShift !== 'boolean') return false;
   if (buildingIdCounter !== undefined && !whole(buildingIdCounter)) return false;
   if (value.starterBuildingCount !== undefined &&
       (!whole(value.starterBuildingCount) || !whole(buildingIdCounter) || value.starterBuildingCount > buildingIdCounter)) return false;

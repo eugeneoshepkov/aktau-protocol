@@ -95,7 +95,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
     }
 
     // Pause/Resume (Space)
-    if (e.key === ' ' && !active?.closest('button, summary, a, select')) {
+    if (e.key === ' ' && !buildPanel.guidingFirstShift && !active?.closest('button, summary, a, select')) {
       e.preventDefault();
       hud.togglePause();
       soundManager.play('click');
@@ -339,7 +339,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
   buildPanel.mountMobileControls();
   const tutorial = new TutorialManager(
     buildPanel, scene, pipeManager, buildingManager, (id, readPress) => sights.open(id, readPress),
-    !resume && !walk, inlandExpansion, victory.open
+    inlandExpansion, victory.open
   );
   const previewTouchLot = mountTouchPlacement(buildPanel, buildingManager, gridManager, pipeManager, camera, tutorial);
   sights.mountInvitation(document.querySelector('#plan-details')!);
@@ -390,8 +390,23 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
   gameEngine.adaptRendering();
   // The procedural wildlife is already active. Stream the optional tumbleweed afterward.
   void ambientManager.initialize();
-  if (!resume) gameState.beginCheckpointHistory();
+  if (!resume) {
+    gameState.setFirstShift(!walk);
+    gameState.beginCheckpointHistory();
+  }
+  const guideFirstShift = () => {
+    if (!gameState.isFirstShift() || buildPanel.guidingFirstShift || tickSystem.hasOpenModal()) return;
+    tickSystem.pause();
+    buildPanel.startFirstShift(() => {
+      gameState.setFirstShift(false);
+      tutorial.showCurrentOrder();
+      tickSystem.resume();
+    });
+  };
+  gameState.on('cityLoaded', guideFirstShift);
+  tickSystem.onModalsClosed(guideFirstShift);
   if (walk) sights.openWalk();
+  guideFirstShift();
   tickSystem.start();
   musicManager.play();
   return true;

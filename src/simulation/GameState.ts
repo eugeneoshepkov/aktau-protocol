@@ -185,6 +185,7 @@ export class GameState {
   private buildings: Building[] = [];
   private day: number = 1;
   private completedOrders = 0;
+  private firstShift = false;
   private nextDispatchDay = 0;
   private passengerRoute: PassengerRoute | null = null;
   private passengerDestinationLockedUntil: number | null = null;
@@ -304,6 +305,16 @@ export class GameState {
 
   public getCompletedOrders(): number {
     return this.completedOrders;
+  }
+
+  public isFirstShift(): boolean {
+    return this.firstShift;
+  }
+
+  public setFirstShift(active: boolean): void {
+    if (this.firstShift === active) return;
+    this.firstShift = active;
+    if (this.history) this.captureCheckpoint();
   }
 
   public setWeatherPersistence(persistence: WeatherPersistence): void {
@@ -988,7 +999,8 @@ export class GameState {
     if (describeMissing) {
       this.recordAction('built', type, { gridX, gridZ, buildingId: building.id, missing: describeMissing(building) });
     }
-    this.checkDistrictGoal();
+    // The clock stays on day one during the guide, so the usual five-day checkpoint never fires.
+    this.checkDistrictGoal(this.firstShift);
     this.emit('resourceChange', this.resources);
     // Restoring a saved mesh also emits buildingPlaced. Only new construction reaches here.
     this.emit('buildingConstructed', building);
@@ -1333,6 +1345,7 @@ export class GameState {
     this.day = 1;
     this.journal.restore(undefined, this.day);
     this.completedOrders = 0;
+    this.firstShift = false;
     this.nextDispatchDay = 0;
     this.passengerRoute = null;
     this.passengerDestinationLockedUntil = null;
@@ -1376,6 +1389,7 @@ export class GameState {
       })),
       day: this.day,
       completedOrders: this.completedOrders,
+      firstShift: this.firstShift,
       nextDispatchDay: this.nextDispatchDay,
       passengerRoute: this.passengerRoute && { ...this.passengerRoute },
       passengerDestinationLockedUntil: this.getPassengerDestinationLockedUntil(),
@@ -1565,6 +1579,7 @@ export class GameState {
       this.buildings = [];
       for (const building of previousBuildings) this.emit('buildingRemoved', building);
       this.completedOrders = data.completedOrders ?? 0;
+      this.firstShift = data.firstShift ?? false;
       this.nextDispatchDay = data.nextDispatchDay ?? 0;
       this.passengerRoute = data.passengerRoute ?? null;
       this.passengerDestinationLockedUntil = data.passengerDestinationLockedUntil ?? null;

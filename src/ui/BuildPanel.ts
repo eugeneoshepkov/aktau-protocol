@@ -3,6 +3,7 @@ import { getAllBuildingTypes } from '../simulation/buildings/Building';
 import { ICONS } from './Icons';
 import { soundManager } from '../managers/SoundManager';
 import { gameState } from '../simulation/GameState';
+import { FIRST_SHIFT_ORDERS } from '../simulation/DistrictPlan';
 import { tickSystem } from '../simulation/TickSystem';
 import { BUILDING_SCALING_LIMITS, type BuildingType } from '../types';
 import type { GridPosition } from '../grid/GridCoords';
@@ -57,6 +58,7 @@ export class BuildPanel {
   private readonly launcher = document.createElement('button');
   private readonly previewTitle = document.createElement('strong');
   private readonly previewStatus = document.createElement('p');
+  private readonly previewHint = document.createElement('p');
   private readonly confirm = document.createElement('button');
   private buttons: Map<BuildingType, HTMLButtonElement> = new Map();
   private demolishButton: HTMLButtonElement | null = null;
@@ -157,10 +159,71 @@ export class BuildPanel {
     this.launcher.setAttribute('aria-expanded', String(open));
   }
 
+  public get guidingFirstShift(): boolean {
+    return document.body.classList.contains('first-shift');
+  }
+
+  public startFirstShift(onFinish: () => void): void {
+    this.cancelSelection();
+    const brief = document.createElement('section');
+    brief.className = 'shift-brief';
+    brief.setAttribute('aria-labelledby', 'shift-title');
+    brief.innerHTML = `
+      <header><span class="shift-label"></span><button type="button" class="shift-skip">${t('shift.skip')}</button></header>
+      <h2 class="shift-title" id="shift-title"></h2><p class="shift-copy" id="shift-copy"></p>
+      <button type="button" class="shift-finish" aria-describedby="shift-title shift-copy" hidden>${t('shift.finish')}</button>`;
+    this.container.prepend(brief);
+    document.body.classList.add('first-shift');
+    const skip = brief.querySelector<HTMLButtonElement>('.shift-skip')!;
+    const done = brief.querySelector<HTMLButtonElement>('.shift-finish')!;
+    const render = () => {
+      const step = gameState.getCompletedOrders();
+      const type = FIRST_SHIFT_ORDERS[step]?.measure;
+      brief.querySelector('.shift-label')!.textContent = type
+        ? t('shift.step', { step: step + 1, total: FIRST_SHIFT_ORDERS.length })
+        : t('shift.complete');
+      brief.querySelector('.shift-title')!.textContent = t(`shift.${type ?? 'done'}.title`);
+      brief.querySelector('.shift-copy')!.textContent = t(`shift.${type ?? 'done'}.copy`);
+      for (const [candidate, button] of this.buttons) {
+        button.classList.toggle('shift-target', candidate === type);
+        if (candidate === type) {
+          button.setAttribute('aria-describedby', 'shift-title shift-copy');
+          button.querySelector('.build-name')!.textContent = t(`shift.${type}.action`);
+        }
+      }
+      done.hidden = !!type;
+      skip.hidden = !type;
+    };
+    const finish = (showNextOrder: boolean) => {
+      gameState.off('orderComplete', render);
+      gameState.off('cityLoaded', onLoad);
+      brief.remove();
+      document.body.classList.remove('first-shift');
+      for (const [type, button] of this.buttons) {
+        button.classList.remove('shift-target');
+        button.removeAttribute('aria-describedby');
+        button.querySelector('.build-name')!.textContent = td(`build.${type}`);
+      }
+      this.cancelSelection();
+      if (showNextOrder) onFinish();
+    };
+    const onLoad = () => gameState.isFirstShift() ? render() : finish(false);
+    skip.onclick = done.onclick = () => finish(true);
+    render();
+    gameState.on('orderComplete', render);
+    gameState.on('cityLoaded', onLoad);
+    requestAnimationFrame(() => this.focusShiftAction());
+  }
+
+  private focusShiftAction(): void {
+    this.container.querySelector<HTMLButtonElement>('.shift-target, .shift-finish:not([hidden])')?.focus({ preventScroll: true });
+  }
+
   private setupKeyboardShortcuts(): void {
     window.addEventListener('keydown', (e) => {
       if (tickSystem.hasOpenModal() || gameState.isGameOver()) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (this.guidingFirstShift && e.key !== 'Escape') return;
 
       const type = BUILDING_HOTKEYS[e.key];
       if (type && !e.repeat) {
@@ -195,12 +258,13 @@ export class BuildPanel {
     const preview = document.createElement('div');
     preview.className = 'placement-copy';
     this.previewTitle.className = 'placement-title';
+    this.previewTitle.id = 'placement-title';
     this.previewStatus.className = 'placement-status';
+    this.previewStatus.id = 'placement-status';
     this.previewStatus.setAttribute('role', 'status');
-    const hint = document.createElement('p');
-    hint.className = 'placement-hint';
-    hint.textContent = t('build.preview.compare');
-    preview.append(this.previewTitle, this.previewStatus, hint);
+    this.previewHint.className = 'placement-hint';
+    this.previewHint.id = 'placement-hint';
+    preview.append(this.previewTitle, this.previewStatus, this.previewHint);
     container.append(preview);
 
     const cancel = document.createElement('button');
@@ -210,10 +274,11 @@ export class BuildPanel {
     cancel.onclick = () => {
       const previousControl = this.container.querySelector<HTMLButtonElement>('.build-button.selected');
       this.cancelSelection();
-      (compactCityScreen.matches ? this.launcher : previousControl)?.focus();
+      if (!this.guidingFirstShift) (compactCityScreen.matches ? this.launcher : previousControl)?.focus();
     };
     this.confirm.type = 'button';
     this.confirm.className = 'placement-confirm';
+    this.confirm.setAttribute('aria-describedby', 'placement-title placement-status placement-hint');
     this.confirm.textContent = t('build.preview.confirm');
     container.append(cancel, this.confirm);
 
@@ -344,7 +409,7 @@ export class BuildPanel {
     const currentSelection = this.buildingManager.getSelectedBuildingType();
 
     if (currentSelection === type) this.cancelSelection();
-    else this.selectBuilding(type);
+    else this.selectBuilding(type, undefined, this.guidingFirstShift);
   }
 
   public selectBuilding(type: BuildingType, lot?: GridPosition, requireConfirmation = false): void {
@@ -390,18 +455,22 @@ export class BuildPanel {
     this.buildingManager.selectBuildingType(null);
     this.buildingManager.setDemolishMode(false);
     this.container.classList.remove('building-selected');
+    if (this.guidingFirstShift) this.focusShiftAction();
   }
 
   public setTouchPreview(preview: TouchPlacementPreview | null): void {
+    const entering = !this.hasTouchPreview();
     this.container.classList.toggle('touch-placement', preview !== null);
     document.body.classList.toggle('previewing-lot', preview !== null);
     this.confirm.disabled = !preview?.canBuild;
     if (!preview) return;
     const type = preview.type;
     const building = td(`build.${type}`);
+    this.previewHint.textContent = this.guidingFirstShift ? td(`shift.${type}.pipes`) : t('build.preview.compare');
     this.previewTitle.textContent = preview.suggested ? t('build.preview.suggested', { building }) : building;
     this.previewStatus.innerHTML = preview.connections ? connectionLabels(type, preview.connections) : '';
     if (preview.status) this.previewStatus.append(document.createTextNode(preview.status));
+    if (entering && this.guidingFirstShift) this.confirm.focus({ preventScroll: true });
   }
 
   public hasTouchPreview(): boolean {

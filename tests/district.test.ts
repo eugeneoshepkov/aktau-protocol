@@ -6,6 +6,7 @@ import { PipeManager } from '../src/managers/PipeManager';
 import {
   CIVIC_PROJECTS,
   DISTRICT_ORDERS,
+  FIRST_SHIFT_ORDERS,
   FIELD_HOUSING,
   FIELD_RETURN_DELAY,
   STARTER_DISTRICT,
@@ -66,6 +67,17 @@ test('the suggested district can earn its charter and host the Melovoye field se
   expect(gameState.startFieldSeason()).toBe(false);
   expect(gameState.commissionCivicProject('public_garden')).toBe(false);
   expect(gameState.getOrderProgress(DISTRICT_ORDERS[0])).toBe(1);
+  // Every suggested first-shift build must be affordable and connected before the clock starts.
+  expect(gameState.save()).toBe(true);
+  for (const { measure, sites } of FIRST_SHIFT_ORDERS) {
+    const [x, z] = sites[0];
+    const suggested = findSuitableLot(measure, pipes, { x, z }, sites);
+    expect(suggested).not.toBeNull();
+    place(measure, suggested!.x, suggested!.z);
+  }
+  expect(gameState.getCompletedOrders()).toBe(FIRST_SHIFT_ORDERS.length);
+  expect(gameState.getDay()).toBe(1);
+  expect(gameState.load()).toBe(true);
   const offGridHouse = place('microrayon', 25, 25);
   expect(gameState.getCompletedOrders()).toBe(0);
   gameState.removeBuilding(offGridHouse.id);

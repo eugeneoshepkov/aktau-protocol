@@ -54,7 +54,7 @@ export class Chronicle {
 
   private canOpenChronicle(): boolean {
     return !gameState.isGameOver() && !tickSystem.hasOpenModal() &&
-      !document.querySelector('#intro-overlay, dialog[open]');
+      !document.querySelector('#intro-overlay, body.first-shift, dialog[open]');
   }
 
   private getUnreadCount(): number {

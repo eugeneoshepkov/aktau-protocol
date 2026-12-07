@@ -49,6 +49,34 @@ function buildAndRemovePump(city: GameState): void {
   expect(city.removeBuilding(pump.id)).toBe(true);
 }
 
+test('a first shift resumes at its last building and skipping it updates recovery without changing a manual save', () => {
+  const city = newCity();
+  city.setFirstShift(true);
+  city.placeBuilding('microrayon', 39, 15);
+  expect(city.save()).toBe(true);
+  const manual = getResumePoint()!;
+  expect(manual.source).toBe('manual');
+  city.placeBuilding('pump', 38, 7);
+  const restored = new GameState();
+  expect(restored.resumeLatest()).toBe(true);
+  expect(restored.isFirstShift()).toBe(true);
+  expect(restored.getCompletedOrders()).toBe(2);
+  expect(restored.getDay()).toBe(1);
+  restored.setFirstShift(false);
+  expect(restored.resumeLatest()).toBe(true);
+  expect(restored.isFirstShift()).toBe(false);
+  expect(restored.getCompletedOrders()).toBe(2);
+  expect(restored.loadSavePoint(manual)).toBe(true);
+  expect(restored.isFirstShift()).toBe(true);
+  expect(restored.getCompletedOrders()).toBe(1);
+
+  const legacy = JSON.parse(items.get(manualKey)!);
+  delete legacy.firstShift;
+  items.set(manualKey, JSON.stringify(legacy));
+  expect(restored.load()).toBe(true);
+  expect(restored.isFirstShift()).toBe(false);
+});
+
 test('only new construction announces a building; both restore paths still rebuild the map', () => {
   const city = newCity();
   const firstDay = city.getCheckpoints()[0];

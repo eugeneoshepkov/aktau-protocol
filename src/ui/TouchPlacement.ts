@@ -35,9 +35,8 @@ export function mountTouchPlacement(
       return;
     }
     const guide = tutorial.getSuggestedLot(type);
-    lot = guidedLot ?? findSuitableLot(
-      type, pipes, worldToGrid(camera.getCamera().target), guide ? [[guide.x, guide.z]] : []
-    );
+    const anchor = panel.guidingFirstShift && guide ? guide : worldToGrid(camera.getCamera().target);
+    lot = guidedLot ?? findSuitableLot(type, pipes, anchor, guide ? [[guide.x, guide.z]] : []);
     suggested = !!lot;
     if (!lot) gameState.recordBuildRejected(type, 'Site suggestion: no connected lot');
     draw(true);
@@ -66,6 +65,7 @@ export function mountTouchPlacement(
   gameState.on('cityLoaded', cancel);
 
   return (x, z) => {
+    if (panel.guidingFirstShift && buildings.getSelectedBuildingType() !== 'distiller') return;
     lot = { x, z };
     suggested = false;
     draw();
@@ -90,6 +90,9 @@ export function mountTouchPlacement(
         const route = pipes.showConnectionPreview(type, lot.x, lot.z);
         if (frame) camera.framePlacement(route);
         preview.connections = pipes.getLotConnections(type, lot.x, lot.z);
+        if (panel.guidingFirstShift && type === 'distiller') {
+          preview.canBuild &&= preview.connections.water && preview.connections.heat;
+        }
       } else {
         pipes.hideConnectionPreview();
       }

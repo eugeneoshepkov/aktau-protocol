@@ -19,7 +19,7 @@ import {
 import { getCameraInstance } from '../engine/Camera';
 import { gameState, RESERVE_SUPPLIES, RESERVE_POWER_COST } from '../simulation/GameState';
 import { RESOURCE_CAPS, type BuildingType } from '../types';
-import { compactCityScreen, type BuildPanel } from './BuildPanel';
+import type { BuildPanel } from './BuildPanel';
 import { feedbackManager } from './FeedbackManager';
 import { FieldSeasonPanel } from './FieldSeasonPanel';
 import { PassengerRoutePanel } from './PassengerRoutePanel';
@@ -54,7 +54,6 @@ export class TutorialManager {
     pipes: PipeManager,
     buildings: BuildingManager,
     openSight: (id: SightId, readPress?: boolean) => void,
-    showFirstOrder: boolean,
     inlandExpansion: InlandExpansion,
     openVictory: () => void
   ) {
@@ -115,7 +114,7 @@ export class TutorialManager {
     for (const event of ['pointermove', 'pointerdown', 'wheel', 'focusin', 'focusout']) {
       this.panel.addEventListener(event, () => this.scheduleCollapse(), { passive: true });
     }
-    this.setExpanded(showFirstOrder && !compactCityScreen.matches);
+    this.setExpanded(false);
     const expansion = this.panel.querySelector<HTMLElement>('.inland-expansion')!;
     inlandExpansion.mountPlan(expansion);
 
@@ -250,6 +249,7 @@ export class TutorialManager {
     gameState.on('orderComplete', (data) => {
       const order = data as DistrictOrder;
       this.siteDirty = true;
+      if (this.buildPanel.guidingFirstShift) return;
       if (order.id === 'homes') {
         feedbackManager.showToast(t('bus.unlocked'), 'success');
       } else {
@@ -260,6 +260,11 @@ export class TutorialManager {
       }
     });
     this.update();
+  }
+
+  public showCurrentOrder(): void {
+    this.setExpanded(true);
+    this.panelButton.focus({ preventScroll: true });
   }
 
   private setExpanded(open: boolean): void {
