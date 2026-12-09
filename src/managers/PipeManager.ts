@@ -5,6 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { gameState } from '../simulation/GameState';
+import { allocatePipeNetwork, type PipeNetwork } from '../simulation/PipeNetwork';
 import { getTileCenter } from '../grid/GridCoords';
 import type { Building, BuildingType } from '../types';
 import { BUILDING_CONSUMPTION } from '../types';
@@ -16,19 +17,33 @@ import {
 import {
   RESOURCE_FLOWS,
   type PipeType,
-  type ResourceFlowConfig,
   type ResourceType,
   getCapacity,
-  getConsumption,
   getResourcesReceivedViaPipes,
-  relayAddsCapacity,
   getPipeType
 } from '../config/ResourceFlow';
 
-interface PlacementRoute {
-  flow: ResourceFlowConfig;
+export interface PlacementImpact {
+  building: Building;
+  resources: ResourceType[];
+}
+
+interface LotPreview {
+  lot: Building;
+  network: PipeNetwork;
+  connections: { water: boolean; heat: boolean };
+  impact: PlacementImpact[];
+}
+
+interface InputReach {
   endpoints: Building[];
-  input?: { providers: Building[]; activeRelays: Building[] };
+  spareCapacity: number;
+  capacityByConsumer: Partial<Record<BuildingType, number>>;
+}
+
+function receives(network: PipeNetwork, building: Building, resource: ResourceType): boolean {
+  return !!(network.suppliedBuildings.get(resource)?.has(building.id) ||
+    network.relayFeeds.get(resource)?.has(building.id));
 }
 
 interface PipeData {
@@ -71,33 +86,21 @@ export function heatLaneOffset(a: { x: number; z: number }, b: { x: number; z: n
   return { x: -dz * scale, z: dx * scale };
 }
 
-// Track which consumer is supplied by which producer for a resource
-interface SupplyAllocation {
-  consumer: Building;
-  producer: Building;
-  resource: ResourceType;
-  amount: number;
-  path: Building[]; // Full path from consumer to producer (includes both endpoints)
-}
-
 export { PIPE_CONNECTIONS, MAX_PIPE_DISTANCE };
 
 export class PipeManager {
   private scene: Scene;
   private pipes: Map<string, PipeData> = new Map();
   private previewPipes: PreviewPipe[] = [];
-  private lotRoutes = new Map<BuildingType, PlacementRoute[]>();
+  private preview?: LotPreview;
+  private readonly outcomes = new Map<string, Pick<LotPreview, 'connections' | 'impact'>>();
+  private readonly inputReach = new Map<ResourceType, InputReach>();
   private materials: Map<string, StandardMaterial> = new Map();
   private previewMaterials: Map<string, StandardMaterial> = new Map();
   private visibleLayers = { water: false, heat: false };
 
-  // Capacity-based supply tracking
-  // Maps resource type to Set of building IDs that are fully supplied for that resource
-  private suppliedBuildings: Map<string, Set<string>> = new Map();
-  // Detailed allocation info for pipe visualization
-  private supplyAllocations: SupplyAllocation[] = [];
-  // Each substation has independent seawater, drinking-water and heat feeds.
-  private relayFeeds = new Map<ResourceType, Map<string, { upstream: Building; relay: Building }>>();
+  private network = allocatePipeNetwork([]);
+  private readonly onLayoutChange = () => this.rebuildPipes();
 
   constructor(scene: Scene) {
     this.scene = scene;
@@ -107,9 +110,8 @@ export class PipeManager {
     this.createPreviewMaterial('water', '#137aa7');
     this.createPreviewMaterial('heat', '#db5725');
 
-    gameState.on('buildingPlaced', () => this.rebuildPipes());
-    gameState.on('buildingRemoved', () => this.rebuildPipes());
-
+    gameState.on('buildingPlaced', this.onLayoutChange);
+    gameState.on('buildingRemoved', this.onLayoutChange);
   }
 
   public setVisibleLayers(water: boolean, heat: boolean): void {
@@ -133,59 +135,75 @@ export class PipeManager {
     this.previewMaterials.set(name, material);
   }
 
-  // Each endpoint can accept a direct pipe from the lot. For consumers this includes
-  // relay chains ending at a provider with enough unallocated capacity.
-  private placementRoutes(type: BuildingType): PlacementRoute[] {
-    const cached = this.lotRoutes.get(type);
-    if (cached) return cached;
+  private projectLot(type: BuildingType, x: number, z: number): LotPreview {
+    const cached = this.preview;
+    if (cached?.lot.type === type && cached.lot.gridX === x && cached.lot.gridZ === z) return cached;
     const buildings = gameState.getBuildings();
-    const routes: PlacementRoute[] = [];
+    let id = 'virtual_preview';
+    while (buildings.some(b => b.id === id)) id += '_';
+    const lot: Building = { type, id, gridX: x, gridZ: z };
+    const nearby = buildings.filter(b => (b.gridX - x) ** 2 + (b.gridZ - z) ** 2 <= MAX_PIPE_DISTANCE ** 2);
+    // An isolated site cannot change the existing network; keep distant map searches cheap.
+    const network = nearby.length ? allocatePipeNetwork([...buildings, lot]) : this.network;
+    const connections = { water: false, heat: false };
+    const impact: PlacementImpact[] = [];
     for (const flow of RESOURCE_FLOWS) {
-      const { resource, consumers, relays } = flow;
-      const isFlowRelay = (b: Building) => relays.some((relay) => relay.type === b.type);
-      if (flow.producers.includes(type)) {
-        routes.push({ flow, endpoints: buildings.filter((b) => consumers.includes(b.type) || isFlowRelay(b)) });
-        continue;
+      // For standalone sources the label describes nearby outlets, whether or not they need the new source.
+      if (!BUILDING_CONSUMPTION[type] && flow.producers.includes(type)) {
+        connections[flow.pipeType] ||= nearby.some(b =>
+          flow.consumers.includes(b.type) || flow.relays.some(relay => relay.type === b.type));
+      } else {
+        connections[flow.pipeType] ||= receives(network, lot, flow.resource);
       }
-      const relayLot = relays.some((relay) => relay.type === type);
-      if (!consumers.includes(type) && !relayLot) continue;
-      const producers = this.getProducers(buildings, flow);
-      const activeRelays = this.getActiveRelays(producers, buildings.filter(isFlowRelay));
-      if (relayLot) {
-        routes.push({ flow, endpoints: [...producers, ...activeRelays] });
-        continue;
-      }
-      const providers = [...producers, ...activeRelays.filter((b) => relayAddsCapacity(b.type, resource))]
-        .filter((b) => {
-          const used = this.supplyAllocations.reduce((amount, a) =>
-            a.producer.id === b.id && a.resource === resource ? amount + a.amount : amount, 0);
-          return getCapacity(b.type, resource) - used >= getConsumption(type, resource);
-        });
-      const endpoints = [...new Set([...providers, ...this.getActiveRelays(providers, activeRelays)])];
-      routes.push({ flow, endpoints, input: { providers, activeRelays } });
     }
-    this.lotRoutes.set(type, routes);
-    return routes;
+    if (network !== this.network) {
+      for (const building of buildings) {
+        const lost = this.receivedResources(building).filter(resource => !receives(network, building, resource));
+        if (lost.length) impact.push({ building, resources: lost });
+      }
+    }
+    return this.preview = { lot, network, connections, impact };
   }
 
   public getLotConnections(type: BuildingType, x: number, z: number): { water: boolean; heat: boolean } {
-    const connections = { water: false, heat: false };
-    for (const { flow, endpoints } of this.placementRoutes(type)) {
-      // A nearby home is an outlet for a distiller, not its seawater supply.
-      if (BUILDING_CONSUMPTION[type] && !flow.consumers.includes(type)) continue;
-      if (endpoints.some((b) => (x - b.gridX) ** 2 + (z - b.gridZ) ** 2 <= MAX_PIPE_DISTANCE ** 2)) {
-        connections[flow.pipeType] = true;
-      }
-    }
-    return connections;
+    return this.lotOutcome(type, x, z).connections;
+  }
+
+  public getPlacementImpact(type: BuildingType, x: number, z: number): PlacementImpact[] {
+    return this.lotOutcome(type, x, z).impact;
+  }
+
+  private lotOutcome(type: BuildingType, x: number, z: number) {
+    const key = type + ':' + x + ':' + z;
+    const cached = this.outcomes.get(key);
+    if (cached) return cached;
+    const { connections, impact } = this.projectLot(type, x, z);
+    const outcome = { connections, impact };
+    this.outcomes.set(key, outcome);
+    return outcome;
+  }
+
+  // Checking the whole grid for a suggestion should not allocate an entire hypothetical city
+  // for every remote or capacity-limited lot. These necessary conditions never assume a route.
+  private canReachInputs(type: BuildingType, x: number, z: number, protectExisting: boolean): boolean {
+    const inputs = BUILDING_CONSUMPTION[type];
+    if (!inputs) return true;
+    return inputs.every(({ resource, amount }) => {
+      const state = this.inputReach.get(resource);
+      if (!state) return false;
+      const capacity = protectExisting ? state.spareCapacity : state.capacityByConsumer[type] ?? 0;
+      return capacity >= amount && state.endpoints.some(b => (b.gridX - x) ** 2 + (b.gridZ - z) ** 2 <= MAX_PIPE_DISTANCE ** 2);
+    });
   }
 
   public isSuitableLot(type: BuildingType, x: number, z: number): boolean {
-    const connections = this.getLotConnections(type, x, z);
+    if (!this.canReachInputs(type, x, z, true)) return false;
+    const { connections, impact } = this.lotOutcome(type, x, z);
     const inputs = BUILDING_CONSUMPTION[type];
-    return inputs
+    const connected = inputs
       ? inputs.every(({ resource }) => connections[getPipeType(resource)])
       : connections.water || connections.heat;
+    return connected && !impact.length;
   }
 
   public showConnectionPreview(type: BuildingType, x: number, z: number): Vector3[] {
@@ -212,36 +230,21 @@ export class PipeManager {
     lot: Building,
     draw: (source: Building, target: Building, type: PipeType) => void
   ): void {
-    const { type, gridX, gridZ } = lot;
-    const operational = this.wouldBeOperational(type, gridX, gridZ);
-    for (const { flow, endpoints, input } of this.placementRoutes(type)) {
-      if (!operational && flow.producers.includes(type)) continue;
-      const near = endpoints.filter((b) => this.getDistance(lot, b) <= MAX_PIPE_DISTANCE);
-      if (!near.length) continue;
-      if (input) {
-        const paths = input.providers
-          .map((b) => this.findPathToProvider(lot, b, input.activeRelays))
-          .filter((path): path is Building[] => path !== null)
-          .sort((a, b) => a.length - b.length ||
-            this.getDistance(lot, a[a.length - 1]) - this.getDistance(lot, b[b.length - 1]));
-        const path = paths[0];
-        if (!path) continue;
-        const fullPath = this.relayInlet(flow.resource, path[path.length - 1]).concat(path.slice(0, -1).reverse());
-        for (let i = 1; i < fullPath.length; i++) draw(fullPath[i - 1], fullPath[i], flow.pipeType);
-      } else {
-        near.sort((a, b) => this.getDistance(lot, a) - this.getDistance(lot, b));
-        if (flow.producers.includes(type)) {
-          let capacity = getCapacity(type, flow.resource);
-          for (const target of near) {
-            const amount = getConsumption(target.type, flow.resource);
-            if (amount > capacity) continue;
-            capacity -= amount;
-            draw(lot, target, flow.pipeType);
-          }
-        } else {
-          const path = this.relayInlet(flow.resource, near[0]).concat(lot);
-          for (let i = 1; i < path.length; i++) draw(path[i - 1], path[i], flow.pipeType);
-        }
+    const preview = this.projectLot(lot.type, lot.gridX, lot.gridZ);
+    const drawPath = (path: Building[], resource: ResourceType) => {
+      if (!path.includes(preview.lot)) return;
+      for (let i = 1; i < path.length; i++) {
+        const source = path[i - 1] === preview.lot ? lot : path[i - 1];
+        const target = path[i] === preview.lot ? lot : path[i];
+        draw(source, target, getPipeType(resource));
+      }
+    };
+    for (const { resource, producer, path } of preview.network.supplyAllocations) {
+      drawPath(this.relayInlet(resource, producer, preview.network).concat(path.slice(0, -1).reverse()), resource);
+    }
+    for (const [resource, feeds] of preview.network.relayFeeds) {
+      for (const { relay } of feeds.values()) {
+        drawPath(this.relayInlet(resource, relay, preview.network), resource);
       }
     }
   }
@@ -308,291 +311,40 @@ export class PipeManager {
     }
   }
 
-  private getProducers(buildings: readonly Building[], flow: ResourceFlowConfig): Building[] {
-    return buildings.filter(
-      (b) => flow.producers.includes(b.type) && (b.type !== 'distiller' || this.isSupplied(b))
-    );
-  }
-
   public rebuildPipes(): void {
-    this.lotRoutes.clear();
-    // Clear existing pipes
-    for (const pipeData of this.pipes.values()) {
-      pipeData.mesh.dispose();
-    }
-    this.pipes.clear();
-
-    // Reset supply tracking
-    this.suppliedBuildings.clear();
-    this.supplyAllocations = [];
-    this.relayFeeds.clear();
-
+    this.preview = undefined;
+    this.outcomes.clear();
     const buildings = gameState.getBuildings();
-
-    // Allocate capacity for each resource flow using centralized config
+    this.network = allocatePipeNetwork(buildings);
     for (const flow of RESOURCE_FLOWS) {
-      this.allocateResourceCapacity(buildings, flow);
-    }
-
-    // Create pipes based on allocations
-    // Draw pipes for each hop in the path (consumer → relay → relay → producer)
-    for (const allocation of this.supplyAllocations) {
-      const pipeType = getPipeType(allocation.resource);
-      const path = allocation.path;
-
-      // Create pipe for each segment in the path
-      for (let i = 0; i < path.length - 1; i++) {
-        const from = path[i];
-        const to = path[i + 1];
-
-        this.createPipe(from, to, pipeType);
+      const producers = buildings.filter(b => flow.producers.includes(b.type) && this.isSupplied(b));
+      const relays = this.network.relayFeeds.get(flow.resource)!;
+      const endpoints = producers.concat([...relays.values()].map(feed => feed.relay));
+      const capacity = endpoints.reduce((total, b) => total + getCapacity(b.type, flow.resource), 0);
+      const allocations = this.network.supplyAllocations.filter(a => a.resource === flow.resource);
+      const spareCapacity = capacity - allocations.reduce((total, a) => total + a.amount, 0);
+      const capacityByConsumer: InputReach['capacityByConsumer'] = {};
+      for (const type of flow.consumers) {
+        capacityByConsumer[type] = spareCapacity + allocations.reduce((total, a) =>
+          total + (flow.consumerPriority[a.consumer.type]! > flow.consumerPriority[type]! ? a.amount : 0), 0);
       }
+      this.inputReach.set(flow.resource, { endpoints, spareCapacity, capacityByConsumer });
     }
-
-    // Draw relay chain infrastructure (producer → relay → relay connections)
-    // This ensures we visualize the full relay network, not just consumer paths
-    for (const flow of RESOURCE_FLOWS) {
-      if (flow.relays.length === 0) continue;
-
-      const pipeType = flow.pipeType;
-      const producers = this.getProducers(buildings, flow);
-      const relayTypes = flow.relays.map((r) => r.type);
-      const relays = buildings.filter((b) => relayTypes.includes(b.type));
-
-      if (relays.length === 0) continue;
-
-      // BFS from producers to find and draw relay chain connections
-      // Each relay gets exactly ONE upstream pipe (chain topology, not mesh)
-      const visited = new Set<string>();
-      const feeds = new Map<string, { upstream: Building; relay: Building }>();
-      this.relayFeeds.set(flow.resource, feeds);
-      const queue: Building[] = [...producers];
-
-      while (queue.length > 0) {
-        const current = queue.shift()!;
-        if (visited.has(current.id)) continue;
-        visited.add(current.id);
-
-        // Find unconnected relays within range, sorted by distance (closest first)
-        const unconnectedRelays = relays
-          .filter((relay) => !feeds.has(relay.id))
-          .map((relay) => ({ relay, dist: this.getDistance(current, relay) }))
-          .filter(({ dist }) => dist > 0 && dist <= MAX_PIPE_DISTANCE)
-          .sort((a, b) => a.dist - b.dist);
-
-        for (const { relay } of unconnectedRelays) {
-          // Draw pipe from current to relay
-          this.createPipe(current, relay, pipeType);
-
-          feeds.set(relay.id, { upstream: current, relay });
-
-          // Add relay to queue to continue chain
-          queue.push(relay);
-        }
-      }
+    for (const { mesh } of this.pipes.values()) mesh.dispose();
+    this.pipes.clear();
+    for (const { resource, path } of this.network.supplyAllocations) {
+      for (let i = 1; i < path.length; i++) this.createPipe(path[i], path[i - 1], getPipeType(resource));
     }
-  }
-
-  /**
-   * Generic resource capacity allocation using centralized config.
-   * Handles producers, relays (with or without capacity), and consumers.
-   */
-  private allocateResourceCapacity(buildings: readonly Building[], flow: ResourceFlowConfig): void {
-    const resource = flow.resource;
-
-    // Get producers (buildings that create this resource)
-    const producers = this.getProducers(buildings, flow);
-
-    // Get relay types and find relay buildings
-    const relayTypes = flow.relays.map((r) => r.type);
-    const relays = buildings.filter((b) => relayTypes.includes(b.type));
-
-    // Get consumers (buildings that need this resource)
-    const consumers = buildings.filter((b) => flow.consumers.includes(b.type));
-
-    if (consumers.length === 0) return;
-    if (producers.length === 0 && relays.length === 0) return;
-
-    // Initialize supplied set for this resource
-    if (!this.suppliedBuildings.has(resource)) {
-      this.suppliedBuildings.set(resource, new Set());
+    for (const [resource, feeds] of this.network.relayFeeds) {
+      for (const { upstream, relay } of feeds.values()) this.createPipe(upstream, relay, getPipeType(resource));
     }
-    const suppliedSet = this.suppliedBuildings.get(resource)!;
-
-    // Find active relays (connected to producers via chain)
-    const activeRelays = this.getActiveRelays(producers, relays);
-
-    // Build capacity map for all providers
-    // Providers = producers + relays that add capacity (and are active)
-    const providerCapacity = new Map<string, number>();
-    const allProviders: Building[] = [];
-
-    // Add producers
-    for (const producer of producers) {
-      const capacity = getCapacity(producer.type, resource);
-      if (capacity > 0) {
-        providerCapacity.set(producer.id, capacity);
-        allProviders.push(producer);
-      }
-    }
-
-    // Add active relays that add capacity
-    for (const relay of activeRelays) {
-      if (relayAddsCapacity(relay.type, resource)) {
-        const capacity = getCapacity(relay.type, resource);
-        if (capacity > 0) {
-          providerCapacity.set(relay.id, capacity);
-          allProviders.push(relay);
-        }
-      }
-    }
-
-    // For relays that DON'T add capacity (just extend range), consumers can connect
-    // to them but capacity comes from the original producer.
-    // We need to handle this case: consumer → relay → relay → producer
-    // The relay acts as a "bridge" - consumer connects to relay, relay connects to producer
-
-    if (allProviders.length === 0) return;
-
-    // Sort consumers by priority, then by distance to nearest provider
-    const sortedConsumers = [...consumers].sort((a, b) => {
-      const priorityA = flow.consumerPriority[a.type] ?? 999;
-      const priorityB = flow.consumerPriority[b.type] ?? 999;
-      if (priorityA !== priorityB) return priorityA - priorityB;
-
-      // Same priority, sort by distance to nearest provider
-      const distA = Math.min(...allProviders.map((p) => this.getDistance(a, p)));
-      const distB = Math.min(...allProviders.map((p) => this.getDistance(b, p)));
-      return distA - distB;
-    });
-
-    // Allocate capacity to consumers
-    for (const consumer of sortedConsumers) {
-      const neededAmount = getConsumption(consumer.type, resource);
-      if (neededAmount === 0) continue;
-
-      // Find provider with available capacity that consumer can reach
-      // Consumer can reach provider directly OR via relay chain
-      // We need the path for pipe visualization
-      const reachableProviderPaths: Array<{ provider: Building; path: Building[] }> = [];
-
-      for (const p of allProviders) {
-        const remaining = providerCapacity.get(p.id) ?? 0;
-        if (remaining < neededAmount) continue;
-
-        // Find path to this provider (directly or via relays)
-        const path = this.findPathToProvider(consumer, p, activeRelays);
-        if (path) {
-          reachableProviderPaths.push({ provider: p, path });
-        }
-      }
-
-      if (reachableProviderPaths.length === 0) continue;
-
-      // Sort by path length (shortest path first), then by distance
-      reachableProviderPaths.sort((a, b) => {
-        if (a.path.length !== b.path.length) return a.path.length - b.path.length;
-        return this.getDistance(consumer, a.provider) - this.getDistance(consumer, b.provider);
-      });
-
-      const { provider, path } = reachableProviderPaths[0];
-      const remaining = providerCapacity.get(provider.id) ?? 0;
-      providerCapacity.set(provider.id, remaining - neededAmount);
-
-      suppliedSet.add(consumer.id);
-      this.supplyAllocations.push({
-        consumer,
-        producer: provider,
-        resource,
-        amount: neededAmount,
-        path
-      });
-    }
-  }
-
-  /**
-   * Find relays that are connected to producers (directly or via other relays).
-   * Uses BFS to find all reachable relays from producers.
-   */
-  private getActiveRelays(producers: readonly Building[], relays: readonly Building[]): Building[] {
-    if (producers.length === 0 || relays.length === 0) return [];
-
-    const activeRelayIds = new Set<string>();
-    const queue: Building[] = [...producers];
-    const visited = new Set<string>();
-
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      if (visited.has(current.id)) continue;
-      visited.add(current.id);
-
-      // Find relays within range of current building
-      for (const relay of relays) {
-        if (activeRelayIds.has(relay.id)) continue;
-
-        const dist = this.getDistance(current, relay);
-        if (dist > 0 && dist <= MAX_PIPE_DISTANCE) {
-          activeRelayIds.add(relay.id);
-          queue.push(relay); // Continue BFS from this relay
-        }
-      }
-    }
-
-    return relays.filter((r) => activeRelayIds.has(r.id));
-  }
-
-  /**
-   * Find path from consumer to provider via relay chain.
-   * Returns the full path [consumer, relay1, relay2, ..., provider] or null if unreachable.
-   */
-  private findPathToProvider(
-    consumer: Building,
-    provider: Building,
-    activeRelays: readonly Building[]
-  ): Building[] | null {
-    // Direct connection - path is just [consumer, provider]
-    const directDist = this.getDistance(consumer, provider);
-    if (directDist > 0 && directDist <= MAX_PIPE_DISTANCE) {
-      return [consumer, provider];
-    }
-
-    // BFS to find shortest path via relay chain
-    const visited = new Set<string>();
-    // Queue stores [building, path from consumer to this building]
-    const queue: Array<{ building: Building; path: Building[] }> = [
-      { building: consumer, path: [consumer] }
-    ];
-
-    while (queue.length > 0) {
-      const { building: current, path } = queue.shift()!;
-      if (visited.has(current.id)) continue;
-      visited.add(current.id);
-
-      // Check if we can reach the provider from current position
-      const distToProvider = this.getDistance(current, provider);
-      if (distToProvider > 0 && distToProvider <= MAX_PIPE_DISTANCE) {
-        return [...path, provider];
-      }
-
-      // Add reachable relays to queue
-      for (const relay of activeRelays) {
-        if (visited.has(relay.id)) continue;
-        const distToRelay = this.getDistance(current, relay);
-        if (distToRelay > 0 && distToRelay <= MAX_PIPE_DISTANCE) {
-          queue.push({ building: relay, path: [...path, relay] });
-        }
-      }
-    }
-
-    return null;
   }
 
   /**
    * Check if a building is supplied with a specific resource
    */
   public isSuppliedWith(building: Building, resource: ResourceType): boolean {
-    return !!(this.suppliedBuildings.get(resource)?.has(building.id) ||
-      this.relayFeeds.get(resource)?.has(building.id));
+    return receives(this.network, building, resource);
   }
 
   /**
@@ -613,12 +365,6 @@ export class PipeManager {
       }
     }
     return true;
-  }
-
-  private getDistance(a: Building, b: Building): number {
-    const dx = a.gridX - b.gridX;
-    const dz = a.gridZ - b.gridZ;
-    return Math.sqrt(dx * dx + dz * dz);
   }
 
   private createPipe(from: Building, to: Building, type: 'water' | 'heat'): void {
@@ -668,12 +414,12 @@ export class PipeManager {
   }
 
   public getNetworkSnapshot() {
-    const allocations = this.supplyAllocations.map(({ resource, producer, consumer, amount, path }) => ({
+    const allocations = this.network.supplyAllocations.map(({ resource, producer, consumer, amount, path }) => ({
       resource, from: producer.id, to: consumer.id, amount,
       path: path.map((building) => building.id).reverse()
     }));
     const relayFeeds = [];
-    for (const [resource, feeds] of this.relayFeeds) {
+    for (const [resource, feeds] of this.network.relayFeeds) {
       for (const { upstream, relay } of feeds.values()) {
         relayFeeds.push({ resource, from: upstream.id, to: relay.id });
       }
@@ -698,8 +444,8 @@ export class PipeManager {
       .map(getPipeType);
   }
 
-  private relayInlet(resource: ResourceType, target: Building): Building[] {
-    const feeds = this.relayFeeds.get(resource);
+  private relayInlet(resource: ResourceType, target: Building, network = this.network): Building[] {
+    const feeds = network.relayFeeds.get(resource);
     const path = [target];
     let feed = feeds?.get(target.id);
     while (feed) {
@@ -732,9 +478,9 @@ export class PipeManager {
       routes.push({ resource, points: path.map((b) => pipeEndpoint(b, getPipeType(resource))) });
     };
     for (const { resource } of RESOURCE_FLOWS) {
-      const feeds = this.relayFeeds.get(resource);
+      const feeds = this.network.relayFeeds.get(resource);
       const inlet = this.relayInlet(resource, building);
-      for (const allocation of this.supplyAllocations) {
+      for (const allocation of this.network.supplyAllocations) {
         if (allocation.resource !== resource) continue;
         const gained = restored.get(allocation.consumer.id)?.resources.includes(resource);
         if (!gained && !allocation.path.some((b) => b.id === building.id)) continue;
@@ -754,7 +500,7 @@ export class PipeManager {
   }
 
   private hasTankFeed(tank: Building): boolean {
-    for (const feeds of this.relayFeeds.values()) if (feeds.has(tank.id)) return true;
+    for (const feeds of this.network.relayFeeds.values()) if (feeds.has(tank.id)) return true;
     return false;
   }
 
@@ -772,10 +518,10 @@ export class PipeManager {
     if (building.id === 'virtual_preview') {
       this.forEachPlacementPipe(building, addSegment);
     } else {
-      for (const { resource, path } of this.supplyAllocations) {
+      for (const { resource, path } of this.network.supplyAllocations) {
         for (let i = 1; i < path.length; i++) addSegment(path[i], path[i - 1], getPipeType(resource));
       }
-      for (const [resource, feeds] of this.relayFeeds) {
+      for (const [resource, feeds] of this.network.relayFeeds) {
         for (const { upstream, relay } of feeds.values()) addSegment(upstream, relay, getPipeType(resource));
       }
     }
@@ -783,13 +529,12 @@ export class PipeManager {
   }
 
   public isConnectedToReactor(building: Building): boolean {
-    if (building.id === 'virtual_preview') {
-      return this.getConnectionsForBuilding(building).some((c) => c.direction === 'incoming' &&
-        (c.building.type === 'reactor' || (c.type === 'heat' && this.isConnectedToReactor(c.building))));
-    }
-    if (building.type === 'water_tank') return this.relayInlet('heat', building)[0].type === 'reactor';
-    return this.supplyAllocations.some((a) =>
-      a.consumer.id === building.id && a.resource === 'heat' && a.producer.type === 'reactor'
+    const preview = building.id === 'virtual_preview' ? this.projectLot(building.type, building.gridX, building.gridZ) : undefined;
+    const target = preview?.lot ?? building;
+    const network = preview?.network ?? this.network;
+    if (target.type === 'water_tank') return this.relayInlet('heat', target, network)[0].type === 'reactor';
+    return network.supplyAllocations.some((a) =>
+      a.consumer.id === target.id && a.resource === 'heat' && a.producer.type === 'reactor'
     );
   }
 
@@ -801,8 +546,12 @@ export class PipeManager {
   }
 
   public wouldBeOperational(buildingType: BuildingType, gridX: number, gridZ: number): boolean {
-    if (buildingType === 'water_tank' || BUILDING_CONSUMPTION[buildingType]) {
-      return this.isSuitableLot(buildingType, gridX, gridZ);
+    const inputs = BUILDING_CONSUMPTION[buildingType];
+    if (buildingType === 'water_tank' || inputs) {
+      if (!this.canReachInputs(buildingType, gridX, gridZ, false)) return false;
+      const connections = this.getLotConnections(buildingType, gridX, gridZ);
+      return inputs ? inputs.every(({ resource }) => connections[getPipeType(resource)]) :
+        connections.water || connections.heat;
     }
     return true;
   }
@@ -815,6 +564,8 @@ export class PipeManager {
   }
 
   public dispose(): void {
+    gameState.off('buildingPlaced', this.onLayoutChange);
+    gameState.off('buildingRemoved', this.onLayoutChange);
     this.hideConnectionPreview();
     for (const pipeData of this.pipes.values()) {
       pipeData.mesh.dispose();

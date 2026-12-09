@@ -1,4 +1,5 @@
 import { BuildingManager } from '../managers/BuildingManager';
+import type { PlacementImpact } from '../managers/PipeManager';
 import { getAllBuildingTypes } from '../simulation/buildings/Building';
 import { ICONS } from './Icons';
 import { soundManager } from '../managers/SoundManager';
@@ -17,6 +18,7 @@ export interface TouchPlacementPreview {
   type: BuildingType;
   suggested: boolean;
   canBuild: boolean;
+  canReturnToSuggestion?: boolean;
   status?: string;
   connections?: { water: boolean; heat: boolean };
 }
@@ -59,6 +61,8 @@ export class BuildPanel {
   private readonly previewTitle = document.createElement('strong');
   private readonly previewStatus = document.createElement('p');
   private readonly previewHint = document.createElement('p');
+  private readonly impact = document.createElement('div');
+  private readonly returnToSuggestion = document.createElement('button');
   private readonly confirm = document.createElement('button');
   private buttons: Map<BuildingType, HTMLButtonElement> = new Map();
   private demolishButton: HTMLButtonElement | null = null;
@@ -163,7 +167,7 @@ export class BuildPanel {
     return document.body.classList.contains('first-shift');
   }
 
-  public startFirstShift(onFinish: () => void): void {
+  public startFirstShift(onFinish: () => void, practice = false): void {
     this.cancelSelection();
     const brief = document.createElement('section');
     brief.className = 'shift-brief';
@@ -171,7 +175,7 @@ export class BuildPanel {
     brief.innerHTML = `
       <header><span class="shift-label"></span><button type="button" class="shift-skip">${t('shift.skip')}</button></header>
       <h2 class="shift-title" id="shift-title"></h2><p class="shift-copy" id="shift-copy"></p>
-      <button type="button" class="shift-finish" aria-describedby="shift-title shift-copy" hidden>${t('shift.finish')}</button>`;
+      <button type="button" class="shift-finish" aria-describedby="shift-title shift-copy" hidden>${t(practice ? 'practice.return' : 'shift.finish')}</button>`;
     this.container.prepend(brief);
     document.body.classList.add('first-shift');
     const skip = brief.querySelector<HTMLButtonElement>('.shift-skip')!;
@@ -183,7 +187,7 @@ export class BuildPanel {
         ? t('shift.step', { step: step + 1, total: FIRST_SHIFT_ORDERS.length })
         : t('shift.complete');
       brief.querySelector('.shift-title')!.textContent = t(`shift.${type ?? 'done'}.title`);
-      brief.querySelector('.shift-copy')!.textContent = t(`shift.${type ?? 'done'}.copy`);
+      brief.querySelector('.shift-copy')!.textContent = t(practice && !type ? 'practice.done' : `shift.${type ?? 'done'}.copy`);
       for (const [candidate, button] of this.buttons) {
         button.classList.toggle('shift-target', candidate === type);
         if (candidate === type) {
@@ -192,7 +196,7 @@ export class BuildPanel {
         }
       }
       done.hidden = !!type;
-      skip.hidden = !type;
+      skip.hidden = practice || !type;
     };
     const finish = (showNextOrder: boolean) => {
       gameState.off('orderComplete', render);
@@ -264,7 +268,14 @@ export class BuildPanel {
     this.previewStatus.setAttribute('role', 'status');
     this.previewHint.className = 'placement-hint';
     this.previewHint.id = 'placement-hint';
-    preview.append(this.previewTitle, this.previewStatus, this.previewHint);
+    this.returnToSuggestion.type = 'button';
+    this.returnToSuggestion.className = 'placement-return';
+    this.returnToSuggestion.textContent = t('build.preview.return');
+    this.returnToSuggestion.hidden = true;
+    this.impact.id = 'placement-impact';
+    this.impact.setAttribute('role', 'status');
+    this.impact.hidden = true;
+    preview.append(this.previewTitle, this.previewStatus, this.impact, this.previewHint, this.returnToSuggestion);
     container.append(preview);
 
     const cancel = document.createElement('button');
@@ -278,7 +289,7 @@ export class BuildPanel {
     };
     this.confirm.type = 'button';
     this.confirm.className = 'placement-confirm';
-    this.confirm.setAttribute('aria-describedby', 'placement-title placement-status placement-hint');
+    this.confirm.setAttribute('aria-describedby', 'placement-title placement-status placement-hint placement-impact');
     this.confirm.textContent = t('build.preview.confirm');
     container.append(cancel, this.confirm);
 
@@ -463,10 +474,14 @@ export class BuildPanel {
     this.container.classList.toggle('touch-placement', preview !== null);
     document.body.classList.toggle('previewing-lot', preview !== null);
     this.confirm.disabled = !preview?.canBuild;
-    if (!preview) return;
+    if (!preview) {
+      this.setPlacementImpact([]);
+      return;
+    }
     const type = preview.type;
     const building = td(`build.${type}`);
     this.previewHint.textContent = this.guidingFirstShift ? td(`shift.${type}.pipes`) : t('build.preview.compare');
+    this.returnToSuggestion.hidden = !preview.canReturnToSuggestion;
     this.previewTitle.textContent = preview.suggested ? t('build.preview.suggested', { building }) : building;
     this.previewStatus.innerHTML = preview.connections ? connectionLabels(type, preview.connections) : '';
     if (preview.status) this.previewStatus.append(document.createTextNode(preview.status));
@@ -475,6 +490,36 @@ export class BuildPanel {
 
   public hasTouchPreview(): boolean {
     return this.container.classList.contains('touch-placement');
+  }
+
+  public focusPlacementAction(): void {
+    if (!this.hasTouchPreview()) return;
+    const action = this.confirm.disabled
+      ? this.container.querySelector<HTMLButtonElement>('.placement-cancel')
+      : this.confirm;
+    action?.focus({ preventScroll: true });
+  }
+
+  public setPlacementImpact(affected: PlacementImpact[]): void {
+    if (!affected.length && this.impact.hidden) return;
+    const resourceNames = { seawater: t('hud.sea'), freshWater: t('harbor.cargo.water'), heat: t('hud.heat') };
+    const details = affected.map(({ building, resources }) => {
+      const name = td(`building.${building.type}.name`);
+      return `${name} (${building.gridX}, ${building.gridZ}) · ${resources.map(r => resourceNames[r]).join(', ')}`;
+    });
+    const description = affected.length ? [t('build.preview.serviceLoss'), ...details].join('\n') : '';
+    if (this.impact.textContent === description) return;
+    this.impact.textContent = description;
+    this.impact.hidden = !affected.length;
+    this.confirm.textContent = t(affected.length ? 'build.preview.anyway' : 'build.preview.confirm');
+    this.buildingManager.highlightBuildings(affected.map(({ building }) => building), null);
+  }
+
+  public onReturnToSuggestion(callback: () => void): void {
+    this.returnToSuggestion.onclick = () => {
+      callback();
+      this.confirm.focus({ preventScroll: true });
+    };
   }
 
   public onConfirmPlacement(callback: () => void): void {

@@ -9,5 +9,6 @@ try {
 }
 
 export default defineConfig({
+  build: { rollupOptions: { input: { index: 'index.html', practice: 'practice.html' } } },
   define: { 'import.meta.env.VITE_GAME_REVISION': JSON.stringify(revision) }
 });

@@ -1,0 +1,50 @@
+#practice-shift {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #15292e;
+  color: var(--paper);
+  font-family: var(--sans);
+}
+#practice-shift[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#practice-shift header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(5px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 5px max(12px, env(safe-area-inset-left));
+  border-bottom: 2px solid var(--flare);
+}
+#practice-shift h2 { font: 800 20px/1.05 var(--display); }
+#practice-shift header p { margin-top: 2px; color: #c3d2cb; font: 13px/1.2 var(--sans); }
+#practice-return, #plan-practice {
+  padding: 6px 12px;
+  border: 1px solid #879f96;
+  border-radius: 3px;
+  background: #213d38;
+  color: #ecf0dd;
+  font: 650 14px/1.2 var(--sans);
+  cursor: pointer;
+}
+#practice-return { min-height: 44px; }
+#plan-practice { margin-top: 8px; }
+.compact-city #plan-practice { min-height: 44px; }
+#practice-return:focus-visible, #plan-practice:focus-visible, #hud-practice:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+#practice-status, #practice-city-frame { grid-row: 2; grid-column: 1; }
+#practice-status { align-self: center; justify-self: center; margin: 16px; }
+#practice-city-frame { width: 100%; height: 100%; border: 0; }
+#practice-city-frame[inert] { visibility: hidden; }
+.first-shift .practice-launch, .practice-city .hud-options { display: none; }

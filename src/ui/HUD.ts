@@ -520,7 +520,8 @@ export class HUD {
           }
           this.updateDay();
           this.showNotification(t('hud.loaded'));
-          this.pauseButton?.focus({ preventScroll: true });
+          const shiftAction = document.querySelector<HTMLButtonElement>('.first-shift .shift-target, .first-shift .shift-finish:not([hidden])');
+          (shiftAction ?? this.pauseButton)?.focus({ preventScroll: true });
         } else if (!ending) {
           this.container.querySelector<HTMLElement>('.hud-options summary')!.focus({ preventScroll: true });
         }

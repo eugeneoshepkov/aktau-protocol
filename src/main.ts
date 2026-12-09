@@ -14,6 +14,7 @@ import { HUD } from './ui/HUD';
 import { CitySights } from './ui/CitySights';
 import { mountNetworkInspector } from './ui/NetworkInspector';
 import { BuildPanel } from './ui/BuildPanel';
+import { mountPracticeShift } from './ui/PracticeShift';
 import { mountTouchPlacement } from './ui/TouchPlacement';
 import { isBuildableLot } from './grid/BuildingLots';
 import { Tooltip } from './ui/Tooltip';
@@ -38,7 +39,9 @@ import { mountInlandStreets } from './models/InlandStreets';
 import { InlandExpansion } from './ui/InlandExpansion';
 import { mountCampaignVictory } from './ui/CampaignVictory';
 
-export async function initGame(resume: boolean, walk = false, selectedSave?: SavePoint): Promise<boolean> {
+export async function initGame(
+  resume: boolean, walk = false, selectedSave?: SavePoint, leavePractice?: () => void
+): Promise<boolean> {
   musicManager.initialize();
   soundManager.setMuted(musicManager.isMuted());
 
@@ -254,6 +257,11 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
         return;
       }
       if (!gridManager.isInBounds(x, z)) return;
+      const type = buildingManager.getSelectedBuildingType()!;
+      if (buildingManager.checkPlacement(x, z).canPlace && pipeManager.getPlacementImpact(type, x, z).length) {
+        previewTouchLot(x, z);
+        return;
+      }
       buildingManager.tryPlaceBuilding(x, z);
     } else {
       tooltip.show(x, z, pointer);
@@ -282,12 +290,14 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
     const selectedType = buildingManager.getSelectedBuildingType();
     if (selectedType) {
       const canPlace = buildingManager.checkPlacement(x, z).canPlace;
+      const impact = canPlace ? pipeManager.getPlacementImpact(selectedType, x, z) : [];
+      buildPanel.setPlacementImpact(impact);
       gridManager.showHighlight(x, z, canPlace);
       if (canPlace || isBuildableLot(selectedType, x, z)) pipeManager.showConnectionPreview(selectedType, x, z);
       else pipeManager.hideConnectionPreview();
 
       // Show ghost building preview: green=valid, red=invalid, gray=inefficient
-      const wouldWork = pipeManager.wouldBeOperational(selectedType, x, z);
+      const wouldWork = !impact.length && pipeManager.wouldBeOperational(selectedType, x, z);
       buildingManager.showGhostPreview(selectedType, x, z, canPlace, wouldWork);
     } else {
       gridManager.showHighlight(x, z);
@@ -299,6 +309,7 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
   inputManager.setPointerLeaveCallback(() => {
     tooltip.hide();
     if (buildPanel.hasTouchPreview()) return;
+    buildPanel.setPlacementImpact([]);
     gridManager.hideHighlight();
     pipeManager.hideConnectionPreview();
     buildingManager.hideGhostPreview();
@@ -394,20 +405,29 @@ export async function initGame(resume: boolean, walk = false, selectedSave?: Sav
     gameState.setFirstShift(!walk);
     gameState.beginCheckpointHistory();
   }
+  if (leavePractice) {
+    window.addEventListener('pagehide', () => gameEngine.dispose(), { once: true });
+  } else {
+    mountPracticeShift(() => gameEngine.getEngine().stopRenderLoop(), () => gameEngine.startRenderLoop());
+  }
   const guideFirstShift = () => {
     if (!gameState.isFirstShift() || buildPanel.guidingFirstShift || tickSystem.hasOpenModal()) return;
     tickSystem.pause();
     buildPanel.startFirstShift(() => {
+      if (leavePractice) {
+        leavePractice();
+        return;
+      }
       gameState.setFirstShift(false);
       tutorial.showCurrentOrder();
       tickSystem.resume();
-    });
+    }, !!leavePractice);
   };
   gameState.on('cityLoaded', guideFirstShift);
   tickSystem.onModalsClosed(guideFirstShift);
   if (walk) sights.openWalk();
   guideFirstShift();
   tickSystem.start();
-  musicManager.play();
+  if (!leavePractice) musicManager.play();
   return true;
 }

@@ -80,7 +80,7 @@ export class InlandExpansion {
 
     // Check utilities before asking for a road to each candidate.
     const served = lots.find(
-      (lot) => this.pipes.wouldBeOperational('microrayon', lot.x, lot.z) && buildable(lot)
+      (lot) => this.pipes.isSuitableLot('microrayon', lot.x, lot.z) && buildable(lot)
     );
     if (served) {
       this.panel.selectBuilding('microrayon', served, true);
@@ -90,8 +90,9 @@ export class InlandExpansion {
     const mains: (GridPosition & { extendsHeat: boolean })[] = [];
     for (let z = inlandRow - MAX_PIPE_DISTANCE; z < GRID_SIZE; z++) {
       for (let x = 0; x < GRID_SIZE; x++) {
+        if (!isBuildableLot('water_tank', x, z)) continue;
         const { water, heat } = this.pipes.getLotConnections('water_tank', x, z);
-        if (water && heat && isBuildableLot('water_tank', x, z)) {
+        if (water && heat && !this.pipes.getPlacementImpact('water_tank', x, z).length) {
           mains.push({ x, z, extendsHeat: this.pipes.getLotConnections('microrayon', x, z).heat });
         }
       }
@@ -111,7 +112,7 @@ export class InlandExpansion {
         return;
       }
     }
-    const home = lots.find(buildable);
+    const home = lots.find(lot => buildable(lot) && !this.pipes.getPlacementImpact('microrayon', lot.x, lot.z).length);
     if (home) {
       this.panel.selectBuilding('microrayon', home, true);
       feedbackManager.showToast(t('street.needUtilities'), 'info');

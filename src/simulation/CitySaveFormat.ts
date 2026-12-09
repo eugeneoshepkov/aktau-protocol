@@ -1,7 +1,7 @@
 import { BUILDING_COSTS, GRID_SIZE, STARTING_RESOURCES, type Building, type Resources, type ReactorState } from '../types';
 import type { GridPosition } from '../grid/GridCoords';
 import { getTileTypeAt } from '../grid/TileTypes';
-import { CHARTER_DAY, DISTRICT_ORDERS, CIVIC_PROJECTS, fieldPhaseOn, overlapsSite, type CivicProject, type FieldSeason } from './DistrictPlan';
+import { CHARTER_DAY, DISTRICT_ORDERS, FIRST_SHIFT_ORDERS, CIVIC_PROJECTS, fieldPhaseOn, overlapsSite, type CivicProject, type FieldSeason } from './DistrictPlan';
 import { HEAT_REPAIR_DAYS, WATER_REPAIR_DAYS, seasonOn } from './CityCalendar';
 import { HARBOR_UNLOCK_ORDERS, harborOffersOn, isHarborRun, type HarborRun } from './HarborRun';
 import { isPassengerRoute, type PassengerRoute } from './PassengerRoute';
@@ -19,6 +19,7 @@ export interface CitySave {
   starterBuildingCount?: number;
   completedOrders?: number;
   firstShift?: boolean;
+  firstHomeHandoff?: boolean;
   nextDispatchDay?: number;
   passengerRoute?: PassengerRoute | null;
   passengerDestinationLockedUntil?: number | null;
@@ -76,6 +77,8 @@ export function isCitySave(value: unknown): value is CitySave {
   )
     return false;
   if (value.firstShift !== undefined && typeof value.firstShift !== 'boolean') return false;
+  if (value.firstHomeHandoff !== undefined && typeof value.firstHomeHandoff !== 'boolean') return false;
+  if (value.firstHomeHandoff && (value.firstShift || completedOrders !== FIRST_SHIFT_ORDERS.length)) return false;
   if (buildingIdCounter !== undefined && !whole(buildingIdCounter)) return false;
   if (value.starterBuildingCount !== undefined &&
       (!whole(value.starterBuildingCount) || !whole(buildingIdCounter) || value.starterBuildingCount > buildingIdCounter)) return false;

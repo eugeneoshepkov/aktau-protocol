@@ -38,6 +38,8 @@ export class TutorialManager {
   private readonly panelButton: HTMLButtonElement;
   private readonly details: HTMLElement;
   private readonly campaignGoal: HTMLDetailsElement;
+  private readonly handoff: HTMLElement;
+  private readonly chooseHome: HTMLButtonElement;
   private collapseTimer: number | undefined;
   private readonly locateButton: HTMLButtonElement;
   private readonly buildPanel: BuildPanel;
@@ -67,6 +69,15 @@ export class TutorialManager {
         <span class="plan-step"></span><span class="plan-chevron" aria-hidden="true"></span>
         <span class="campaign-progress"></span>
       </button>
+      <section class="home-handoff" aria-labelledby="home-handoff-title" hidden>
+        <p class="home-handoff-progress"></p>
+        <h2 id="home-handoff-title">${t('handoff.title')}</h2>
+        <p id="home-handoff-copy">${t('handoff.copy')}</p>
+        <div class="home-handoff-actions">
+          <button type="button" class="home-handoff-choose" aria-describedby="home-handoff-copy">${t('handoff.choose')}</button>
+          <button type="button" class="home-handoff-dismiss">${t('handoff.dismiss')}</button>
+        </div>
+      </section>
       <div id="plan-details">
         <div class="plan-objective">
           <strong id="plan-title" class="plan-title" aria-live="polite"></strong>
@@ -108,6 +119,31 @@ export class TutorialManager {
     this.panelButton = this.panel.querySelector('button')!;
     this.details = this.panel.querySelector('#plan-details')!;
     this.campaignGoal = this.panel.querySelector('.campaign-goal')!;
+    this.handoff = this.panel.querySelector('.home-handoff')!;
+    this.chooseHome = this.panel.querySelector('.home-handoff-choose')!;
+    let planningLot = false;
+    const previewLot = (type: BuildingType, site?: { x: number; z: number }) => {
+      planningLot = true;
+      this.buildPanel.selectBuilding(type, site, true);
+      this.buildPanel.focusPlacementAction();
+    };
+    this.chooseHome.addEventListener('click', () => {
+      if (gameState.isFirstHomeHandoff() && !gameState.isGameOver())
+        previewLot('microrayon', this.getSuggestedLot('microrayon') ?? undefined);
+    });
+    this.handoff.querySelector('.home-handoff-dismiss')!.addEventListener('click', () => {
+      gameState.dismissFirstHomeHandoff();
+      this.showCurrentOrder();
+    });
+    buildings.onSelectionChange(type => {
+      if (!planningLot || type) return;
+      planningLot = false;
+      queueMicrotask(() => {
+        if (gameState.isGameOver() || document.querySelector('dialog[open], #intro-overlay') ||
+          document.activeElement?.closest('#hud') || this.buildPanel.guidingFirstShift) return;
+        (this.handoff.hidden ? this.panelButton : this.chooseHome).focus({ preventScroll: true });
+      });
+    });
     this.campaignGoal.addEventListener('toggle', () => this.scheduleCollapse());
     this.panel.querySelector('.campaign-reopen')!.addEventListener('click', openVictory);
     this.panelButton.addEventListener('click', () => this.setExpanded(this.details.hidden));
@@ -192,11 +228,7 @@ export class TutorialManager {
     this.marker.addEventListener('click', () => {
       if (!this.site || gameState.isGameOver()) return;
       const { type, x, z } = this.site;
-      this.buildPanel.selectBuilding(type, { x, z });
-      if (this.buildPanel.hasTouchPreview()) return;
-      if (buildings.tryPlaceBuilding(x, z)) {
-        this.buildPanel.cancelSelection();
-      }
+      previewLot(type, { x, z });
     });
 
     document.body.append(this.panel, this.marker);
@@ -234,6 +266,7 @@ export class TutorialManager {
     gameState.on('resourceChange', () => this.update());
     gameState.on('passengerRouteChange', () => this.update());
     gameState.on('gameOver', () => {
+      this.setHandoffVisible(false);
       this.site = null;
       this.marker.hidden = this.locateButton.hidden = true;
       this.harborPanel.update();
@@ -263,8 +296,17 @@ export class TutorialManager {
   }
 
   public showCurrentOrder(): void {
-    this.setExpanded(true);
-    this.panelButton.focus({ preventScroll: true });
+    this.update();
+    this.setExpanded(this.handoff.hidden);
+    (this.handoff.hidden ? this.panelButton : this.chooseHome).focus({ preventScroll: true });
+  }
+
+  private setHandoffVisible(active: boolean): void {
+    if (active === !this.handoff.hidden) return;
+    this.handoff.hidden = !active;
+    this.panelButton.hidden = active;
+    document.body.classList.toggle('first-home-handoff', active);
+    this.setExpanded(false);
   }
 
   private setExpanded(open: boolean): void {
@@ -313,6 +355,12 @@ export class TutorialManager {
     const established = gameState.isDistrictEstablished();
     const chartered = completed === DISTRICT_ORDERS.length;
     const homes = gameState.getOperationalCount('microrayon');
+    this.setHandoffVisible(gameState.isFirstHomeHandoff() && !gameState.isGameOver());
+    if (!this.handoff.hidden) {
+      this.handoff.querySelector('.home-handoff-progress')!.textContent = t('handoff.progress', {
+        count: homes, target: DISTRICT_ORDERS[completed].target
+      });
+    }
     const residents = Math.floor(gameState.getResources().population);
     const homeTarget = WATERFRONT_EXPANSION.homes.target;
     const residentTarget = WATERFRONT_EXPANSION.residents.target;
@@ -443,7 +491,9 @@ export class TutorialManager {
     const center = reactor ?? gameState.getBuildings()[0];
     if (!center && !preferred.length) return null;
     const anchor = center ? { x: center.gridX, z: center.gridZ } : { x: preferred[0][0], z: preferred[0][1] };
-    const site = findBuildableLot(type, anchor, preferred, (x, z) => this.pipes.wouldBeOperational(type, x, z));
+    const site = findBuildableLot(type, anchor, preferred, (x, z) =>
+      this.pipes.wouldBeOperational(type, x, z) && this.pipes.getPlacementImpact(type, x, z).length === 0
+    );
     return site && { type, ...site };
   }
 }

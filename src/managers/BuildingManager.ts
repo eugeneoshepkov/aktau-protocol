@@ -20,6 +20,7 @@ import type { PipeManager, PlacementFlowSummary } from './PipeManager';
 import { t, td } from '../i18n';
 
 type PreviewState = 'valid' | 'invalid' | 'inefficient';
+type SelectionListener = (type: BuildingType | null, lot?: GridPosition, requireConfirmation?: boolean) => void;
 
 export class BuildingManager {
   private scene: Scene;
@@ -34,9 +35,7 @@ export class BuildingManager {
   private highlightedBuildings = new Set<Mesh>();
   private highlightTimeout?: number;
   private selectedBuildingType: BuildingType | null = null;
-  private onSelectionChangeCallback?: (
-    type: BuildingType | null, lot?: GridPosition, requireConfirmation?: boolean
-  ) => void;
+  private readonly selectionListeners = new Set<SelectionListener>();
   private demolishMode: boolean = false;
   private onDemolishModeChangeCallback: ((enabled: boolean) => void) | null = null;
 
@@ -116,11 +115,11 @@ export class BuildingManager {
   public selectBuildingType(type: BuildingType | null, lot?: GridPosition, requireConfirmation = false): void {
     this.selectedBuildingType = type;
     console.log(`Selected building: ${type ?? 'none'}`);
-    this.onSelectionChangeCallback?.(type, lot, requireConfirmation);
+    for (const listener of this.selectionListeners) listener(type, lot, requireConfirmation);
   }
 
-  public onSelectionChange(callback: NonNullable<BuildingManager['onSelectionChangeCallback']>): void {
-    this.onSelectionChangeCallback = callback;
+  public onSelectionChange(callback: SelectionListener): void {
+    this.selectionListeners.add(callback);
   }
 
   public getSelectedBuildingType(): BuildingType | null {
@@ -331,7 +330,7 @@ export class BuildingManager {
     this.meshes.delete(id);
   }
 
-  public highlightBuildings(buildings: Building[]): void {
+  public highlightBuildings(buildings: Building[], duration: number | null = 3000): void {
     this.clearHighlights();
     for (const building of buildings) {
       const mesh = this.meshes.get(building.id);
@@ -341,7 +340,9 @@ export class BuildingManager {
       mesh.renderOverlay = true;
       this.highlightedBuildings.add(mesh);
     }
-    this.highlightTimeout = window.setTimeout(() => this.clearHighlights(), 3000);
+    if (buildings.length && duration !== null) {
+      this.highlightTimeout = window.setTimeout(() => this.clearHighlights(), duration);
+    }
   }
 
   private clearHighlights(): void {
@@ -351,6 +352,7 @@ export class BuildingManager {
   }
 
   public dispose(): void {
+    this.selectionListeners.clear();
     this.placementFlow.clear();
     gameState.off('buildingPlaced', this.handlePlacement);
     gameState.off('buildingRemoved', this.handleRemoval);

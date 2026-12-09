@@ -65,6 +65,7 @@ test('a first shift resumes at its last building and skipping it updates recover
   restored.setFirstShift(false);
   expect(restored.resumeLatest()).toBe(true);
   expect(restored.isFirstShift()).toBe(false);
+  expect(restored.isFirstHomeHandoff()).toBe(false);
   expect(restored.getCompletedOrders()).toBe(2);
   expect(restored.loadSavePoint(manual)).toBe(true);
   expect(restored.isFirstShift()).toBe(true);
@@ -75,6 +76,43 @@ test('a first shift resumes at its last building and skipping it updates recover
   items.set(manualKey, JSON.stringify(legacy));
   expect(restored.load()).toBe(true);
   expect(restored.isFirstShift()).toBe(false);
+});
+
+test('the first independent lot survives a reload until the player supplies a third home or opens the full plan', () => {
+  const city = newCity();
+  city.setFirstShift(true);
+  city.placeBuilding('microrayon', 39, 15);
+  city.placeBuilding('pump', 38, 7);
+  city.placeBuilding('distiller', 40, 9);
+  expect(city.getCompletedOrders()).toBe(3);
+  city.setFirstShift(false);
+  expect(city.isFirstHomeHandoff()).toBe(true);
+  expect(city.save()).toBe(true);
+
+  const restored = new GameState();
+  let thirdHomeSupplied = false;
+  restored.setConnectionChecker((building) => ({
+    isFullyOperational: building.type !== 'microrayon' || building.gridX !== 40 || thirdHomeSupplied,
+    hasHeat: true
+  }));
+  expect(restored.resumeLatest()).toBe(true);
+  expect(restored.isFirstHomeHandoff()).toBe(true);
+  restored.addResources({ electricity: 100, freshWater: 100 });
+  restored.placeBuilding('microrayon', 40, 12);
+  expect(restored.isFirstHomeHandoff()).toBe(true);
+  thirdHomeSupplied = true;
+  restored.placeBuilding('water_tank', 40, 14);
+  expect(restored.isFirstHomeHandoff()).toBe(false);
+  expect(restored.resumeLatest()).toBe(true);
+  expect(restored.getOperationalCount('microrayon')).toBe(3);
+  expect(restored.isFirstHomeHandoff()).toBe(false);
+
+  expect(restored.load()).toBe(true);
+  expect(restored.isFirstHomeHandoff()).toBe(true);
+  restored.dismissFirstHomeHandoff();
+  expect(restored.resumeLatest()).toBe(true);
+  expect(restored.isFirstHomeHandoff()).toBe(false);
+  expect(restored.getOperationalCount('microrayon')).toBe(2);
 });
 
 test('only new construction announces a building; both restore paths still rebuild the map', () => {

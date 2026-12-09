@@ -21,6 +21,7 @@ export function mountTouchPlacement(
   tutorial: TutorialManager
 ): (x: number, z: number) => void {
   let lot: GridPosition | null = null;
+  let suggestedLot: GridPosition | null = null;
   let suggested = false;
   let validationReason: string | undefined;
   let touchInput = matchMedia('(pointer: coarse)').matches;
@@ -30,6 +31,7 @@ export function mountTouchPlacement(
   buildings.onSelectionChange((type, guidedLot, requireConfirmation) => {
     clearMeshes();
     lot = null;
+    suggestedLot = null;
     if (!type || (!touchInput && !requireConfirmation)) {
       panel.setTouchPreview(null);
       return;
@@ -38,6 +40,7 @@ export function mountTouchPlacement(
     const anchor = panel.guidingFirstShift && guide ? guide : worldToGrid(camera.getCamera().target);
     lot = guidedLot ?? findSuitableLot(type, pipes, anchor, guide ? [[guide.x, guide.z]] : []);
     suggested = !!lot;
+    suggestedLot = lot;
     if (!lot) gameState.recordBuildRejected(type, 'Site suggestion: no connected lot');
     draw(true);
   });
@@ -49,6 +52,13 @@ export function mountTouchPlacement(
     } else {
       draw();
     }
+  });
+
+  panel.onReturnToSuggestion(() => {
+    if (!suggestedLot) return;
+    lot = suggestedLot;
+    suggested = true;
+    draw(true);
   });
 
   // The city still runs while the player compares lots. Only redraw when a change affects the preview.
@@ -67,7 +77,7 @@ export function mountTouchPlacement(
   return (x, z) => {
     if (panel.guidingFirstShift && buildings.getSelectedBuildingType() !== 'distiller') return;
     lot = { x, z };
-    suggested = false;
+    suggested = suggestedLot?.x === x && suggestedLot.z === z;
     draw();
     const type = buildings.getSelectedBuildingType();
     if (type && validationReason) gameState.recordBuildRejected(type, 'Site preview: ' + validationReason, lot);
@@ -79,6 +89,9 @@ export function mountTouchPlacement(
     const check = lot && buildings.checkPlacement(lot.x, lot.z);
     validationReason = check?.reason;
     const preview: TouchPlacementPreview = { type, suggested, canBuild: !!check?.canPlace };
+    preview.canReturnToSuggestion = !!(lot && suggestedLot &&
+      (lot.x !== suggestedLot.x || lot.z !== suggestedLot.z));
+    const impact = lot && check?.canPlace ? pipes.getPlacementImpact(type, lot.x, lot.z) : [];
     if (!lot || !grid.isInBounds(lot.x, lot.z)) {
       clearMeshes();
       preview.status = t(lot ? 'build.preview.invalid' : 'build.preview.noLot');
@@ -91,7 +104,7 @@ export function mountTouchPlacement(
         if (frame) camera.framePlacement(route);
         preview.connections = pipes.getLotConnections(type, lot.x, lot.z);
         if (panel.guidingFirstShift && type === 'distiller') {
-          preview.canBuild &&= preview.connections.water && preview.connections.heat;
+          preview.canBuild &&= preview.connections.water && preview.connections.heat && !impact.length;
         }
       } else {
         pipes.hideConnectionPreview();
@@ -101,6 +114,7 @@ export function mountTouchPlacement(
         preview.status = t('street.homeDiscount', { percent: STREET_HOME_DISCOUNT * 100 });
       }
     }
+    panel.setPlacementImpact(impact);
     panel.setTouchPreview(preview);
   }
 

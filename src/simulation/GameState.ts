@@ -21,7 +21,7 @@ import type {
   TileType
 } from '../types';
 import {
-  STARTER_DISTRICT, DISTRICT_ORDERS, CHARTER_DAY,
+  STARTER_DISTRICT, FIRST_SHIFT_ORDERS, DISTRICT_ORDERS, CHARTER_DAY,
   CIVIC_PROJECTS,
   CIVIC_POWER_COST,
   CIVIC_MATERIAL_COST,
@@ -186,6 +186,7 @@ export class GameState {
   private day: number = 1;
   private completedOrders = 0;
   private firstShift = false;
+  private firstHomeHandoff = false;
   private nextDispatchDay = 0;
   private passengerRoute: PassengerRoute | null = null;
   private passengerDestinationLockedUntil: number | null = null;
@@ -314,6 +315,22 @@ export class GameState {
   public setFirstShift(active: boolean): void {
     if (this.firstShift === active) return;
     this.firstShift = active;
+    this.firstHomeHandoff = !active && this.needsFirstIndependentHome();
+    if (this.history) this.captureCheckpoint();
+  }
+
+  public isFirstHomeHandoff(): boolean {
+    return this.firstHomeHandoff;
+  }
+
+  private needsFirstIndependentHome(): boolean {
+    return this.completedOrders === FIRST_SHIFT_ORDERS.length &&
+      this.getOperationalCount('microrayon') <= FIRST_SHIFT_ORDERS[0].target;
+  }
+
+  public dismissFirstHomeHandoff(): void {
+    if (!this.firstHomeHandoff) return;
+    this.firstHomeHandoff = false;
     if (this.history) this.captureCheckpoint();
   }
 
@@ -704,12 +721,14 @@ export class GameState {
   }
 
   private checkDistrictGoal(checkpointDue = false): void {
+    const newHomeSupplied = this.firstHomeHandoff && !this.needsFirstIndependentHome();
+    if (newHomeSupplied) this.firstHomeHandoff = false;
     const won = !this.districtEstablished && this.meetsVictoryConditions();
     if (won) {
       this.districtEstablished = true;
       this.victoryDay = this.day;
     }
-    if (this.history && (won || checkpointDue)) this.captureCheckpoint();
+    if (this.history && (won || newHomeSupplied || checkpointDue)) this.captureCheckpoint();
     if (won) this.emit('districtEstablished', this.victoryDay);
   }
 
@@ -1346,6 +1365,7 @@ export class GameState {
     this.journal.restore(undefined, this.day);
     this.completedOrders = 0;
     this.firstShift = false;
+    this.firstHomeHandoff = false;
     this.nextDispatchDay = 0;
     this.passengerRoute = null;
     this.passengerDestinationLockedUntil = null;
@@ -1390,6 +1410,7 @@ export class GameState {
       day: this.day,
       completedOrders: this.completedOrders,
       firstShift: this.firstShift,
+      firstHomeHandoff: this.firstHomeHandoff,
       nextDispatchDay: this.nextDispatchDay,
       passengerRoute: this.passengerRoute && { ...this.passengerRoute },
       passengerDestinationLockedUntil: this.getPassengerDestinationLockedUntil(),
@@ -1580,6 +1601,7 @@ export class GameState {
       for (const building of previousBuildings) this.emit('buildingRemoved', building);
       this.completedOrders = data.completedOrders ?? 0;
       this.firstShift = data.firstShift ?? false;
+      this.firstHomeHandoff = data.firstHomeHandoff ?? false;
       this.nextDispatchDay = data.nextDispatchDay ?? 0;
       this.passengerRoute = data.passengerRoute ?? null;
       this.passengerDestinationLockedUntil = data.passengerDestinationLockedUntil ?? null;
@@ -1629,6 +1651,7 @@ export class GameState {
       this.settleSuppliedHomes(false);
       this.checkInlandHome();
       this.advanceOrders(data.completedOrders !== undefined);
+      this.firstHomeHandoff &&= this.needsFirstIndependentHome();
       this.emit('civicProjectChange', this.civicProject);
       this.emit('fieldSeasonChange', this.fieldSeason);
       this.emit('passengerRouteChange', this.passengerRoute);
